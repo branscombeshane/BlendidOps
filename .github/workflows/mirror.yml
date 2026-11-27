@@ -1,0 +1,45 @@
+# Serves the Packing & Production app at ops.blendid.co.za (Shane, 27 Nov 2026: "the URL must stay on ops.blendid.co.za").
+# The app lives in the public repo branscombeshane/DailyFruitPckPrd (pckprd.dailyfruit.co.za). This workflow copies its
+# files (everything except CNAME / .github / README) and publishes them with GitHub Pages - nothing to maintain here.
+# Runs every 15 minutes (a site change shows up here within ~15 min), on demand (Actions > Mirror app > Run workflow),
+# and on every push to this repo.
+# One-time setting: Settings > Pages > Source = "GitHub Actions"; Custom domain = ops.blendid.co.za; Enforce HTTPS.
+name: Mirror app
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Get the app from DailyFruitPckPrd
+        run: |
+          git clone --depth 1 https://github.com/branscombeshane/DailyFruitPckPrd.git app
+          cd app
+          rm -rf .git .github CNAME README.md
+          test -f index.html || { echo "::error::index.html missing in DailyFruitPckPrd"; exit 1; }
+          printf 'ops.blendid.co.za' > CNAME
+          ls -la
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: deployment
+        uses: actions/deploy-pages@v4
