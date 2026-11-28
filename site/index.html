@@ -1197,7 +1197,18 @@ function renderMfgBulk_() {
       <td>${statusTxt(f)}</td></tr>`).join('')}</table></div>`;
   const pd = B.pallets || {};
   html += `<p class="prep-meta">Plan needs = the bigger of "make now" and this week's shifts, in kg of fruit incl. ${mfgQty_(B.lossPct)}% packing loss${can ? ' (<a href="#" id="mfg-loss-edit">change</a>)' : ''}. Weeks left = cold store + freezer room ÷ the sales pace. ${B.started ? `Cold store: <strong>${mfgQty_(pd.now || 0)} pallets</strong> now; ${mfgQty_(pd.thisMonth || 0)} pallet-days this month, ${mfgQty_(pd.lastMonth || 0)} last month (to check the cold store's bill).` : ''} Tap a fruit for its lots${can ? ' and to move pallets' : ''}.</p>`;
+  // 28 Nov 2026: blends (Mixed Berries = Strawberries / Blueberries / Blackberries / Raspberries at a ratio that changes)
+  (B.blends || []).forEach(b => {
+    const c = b.current;
+    html += `<div style="border:2px solid #c8b48f;border-radius:6px;padding:10px 12px;margin-top:12px;">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><strong>${escapeHtml(b.blend)} blend</strong>
+        <span>${c.components.map(x => escapeHtml(x.fruit) + ' <strong>' + mfgQty_(x.pct) + '%</strong>').join(' · ')}</span>
+        ${can ? `<button class="btn-secondary" data-blend-edit="${escapeHtml(b.key)}" style="margin-left:auto;padding:4px 12px;font-size:13px;">Change ratio</button>` : ''}</div>
+      <div class="prep-meta">${c.isDefault ? '<span style="color:var(--crit);font-weight:700;">Placeholder (25% each) - set the real ratio.</span>' : 'Since ' + escapeHtml(mfgDate_(c.from)) + (c.setBy ? ' · set by ' + escapeHtml(c.setBy) : '') + '.'}
+        Packing a ${escapeHtml(b.blend)} batch takes each fruit from its own lots at this ratio; the plan and the recipe costs use it too.</div></div>`;
+  });
   el.innerHTML = html;
+  el.querySelectorAll('[data-blend-edit]').forEach(btn => btn.onclick = () => openBlendEdit_(btn.getAttribute('data-blend-edit')));
   el.querySelectorAll('[data-mfg-fruit]').forEach(r => r.onclick = () => openMfgFruit_(r.getAttribute('data-mfg-fruit')));
   const le = document.getElementById('mfg-loss-edit');
   if (le) le.onclick = (e) => {
@@ -1205,6 +1216,40 @@ function renderMfgBulk_() {
     const v = prompt('Packing loss in % (fruit lost when repacking). Empty = 2.', String(B.lossPct));
     if (v === null) return;
     apiPost('blendidBulkSaveLoss', { lossPct: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadMfg_(true)).catch(err => alert(err.message));
+  };
+}
+function openBlendEdit_(key) {
+  const b = ((mfgData.bulk || {}).blends || []).find(x => x.key === key);
+  if (!b) return;
+  const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
+  const row = c => `<tr class="bl-row"><td><input class="bl-fruit" list="bl-fruits" value="${escapeHtml(c.fruit || '')}" style="width:100%;${inp}"></td><td><input class="bl-pct" type="number" min="0" max="100" step="any" value="${c.pct === undefined ? '' : c.pct}" style="width:90px;${inp}"> %</td><td><button class="btn-secondary bl-del" style="padding:4px 8px;">✕</button></td></tr>`;
+  const today = (mfgData && mfgData.today) || new Date().toISOString().slice(0, 10);
+  mfgModal_('Change the ' + b.blend + ' ratio', 'From the date you pick, every ' + b.blend + ' batch takes these percentages of each fruit. Batches already packed keep their old ratio.',
+    `<datalist id="bl-fruits">${mfgKnownFruits_().map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+    <table class="prep-table" id="bl-table"><tr><th>Fruit</th><th>Share</th><th></th></tr>${b.current.components.map(row).join('')}</table>
+    <button class="btn-secondary" id="bl-add" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ fruit</button>
+    <div id="bl-total" style="font-weight:800;margin:10px 0;"></div>
+    <div class="field"><label>From</label><input type="date" id="bl-from" value="${escapeHtml(today)}" min="${escapeHtml(today)}"></div>
+    <button class="btn-primary" id="bl-save" style="width:100%;">Save ratio</button>
+    ${b.history.filter(h => !h.isDefault).length ? `<h3 style="margin:14px 0 4px;font-size:15px;">Earlier ratios</h3><table class="prep-table">${b.history.filter(h => !h.isDefault).map(h => `<tr><td>${escapeHtml(mfgDate_(h.from))}</td><td>${h.components.map(x => escapeHtml(x.fruit) + ' ' + mfgQty_(x.pct) + '%').join(' · ')}</td><td class="prep-meta">${escapeHtml(h.setBy)}</td></tr>`).join('')}</table>` : ''}`);
+  const total = () => {
+    const t = [...document.querySelectorAll('.bl-pct')].reduce((a, i) => a + (Number(i.value) || 0), 0);
+    const el = document.getElementById('bl-total');
+    el.textContent = 'Total ' + mfgQty_(t) + '%' + (Math.abs(t - 100) > 0.5 ? ' - must be 100%' : ' ✓');
+    el.style.color = Math.abs(t - 100) > 0.5 ? 'var(--crit)' : 'var(--green)';
+  };
+  const wire = () => {
+    document.querySelectorAll('.bl-del').forEach(x => x.onclick = () => { x.closest('tr').remove(); total(); });
+    document.querySelectorAll('.bl-pct').forEach(x => x.oninput = total);
+  };
+  wire(); total();
+  document.getElementById('bl-add').onclick = () => { document.getElementById('bl-table').insertAdjacentHTML('beforeend', row({})); wire(); total(); };
+  document.getElementById('bl-save').onclick = () => {
+    const components = [...document.querySelectorAll('.bl-row')].map(tr => ({ fruit: tr.querySelector('.bl-fruit').value.trim(), pct: tr.querySelector('.bl-pct').value.trim() })).filter(c => c.fruit);
+    const btn = document.getElementById('bl-save'); btn.disabled = true;
+    apiPost('blendidSaveBlend', { blend: b.blend, components: components, from: document.getElementById('bl-from').value }, { loadingLabel: 'Saving ratio…' })
+      .then(() => { mfgCloseModal_(); costData = null; loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
   };
 }
 function mfgKnownFruits_() {
@@ -1525,7 +1570,7 @@ function openCostIngredients_(noPriceOnly) {
   mfgModal_(noPriceOnly ? 'Ingredients with no price' : 'Ingredients', (money ? 'Price per kg (from the worksheet\'s Stock sheet). Change a price and every recipe re-costs. ' : '') + 'Kg a week = what the Sage products tied to recipes sell, × the recipe.',
     `<input type="text" id="ci-find" placeholder="Find…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
     <table class="prep-table"><tr><th>Ingredient</th>${money ? '<th class="num">R per kg</th>' : ''}<th class="num">In recipes</th><th class="num">Kg a week</th>${can ? '<th></th>' : ''}</tr>
-    ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}"><td>${escapeHtml(i.name)}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
+    ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}"><td>${escapeHtml(i.name)}${i.blend ? `<br><span class="prep-meta" style="color:#8a6d2e;">Priced from the blend: ${escapeHtml(i.blend)}${money && i.sheetPrice !== undefined && i.sheetPrice !== null ? ' (list price ' + costR_(i.sheetPrice) + ' not used)' : ''}</span>` : ''}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
       ${money ? `<td class="num">${i.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(i.pricePerKg)}</td>` : ''}
       <td class="num">${i.usedIn}</td><td class="num">${i.kgPerWeek ? mfgQty_(i.kgPerWeek) : '-'}</td>
       ${can ? `<td><button class="btn-secondary" data-ci-edit="${escapeHtml(i.name)}" style="padding:4px 10px;font-size:13px;">Edit</button></td>` : ''}</tr>`).join('')}</table>
