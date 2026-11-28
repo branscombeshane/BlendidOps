@@ -736,7 +736,25 @@
   <div style="display:flex;gap:8px;margin-bottom:14px;" id="mfg-tabs">
     <button class="btn-primary" data-mfg-tab="orders" style="text-transform:none;letter-spacing:normal;">Orders <span id="ord-tab-count"></span></button>
     <button class="btn-secondary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
+    <button class="btn-secondary" data-mfg-tab="stock" style="text-transform:none;letter-spacing:normal;">Stock</button>
     <button class="btn-secondary" data-mfg-tab="cost" style="text-transform:none;letter-spacing:normal;">Recipes &amp; costing</button>
+  </div>
+  <!-- 28 Nov 2026: stock on hand (server StockView.gs) -->
+  <div id="mfg-stock" class="hidden">
+    <div class="section-heading">Stock on hand
+      <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="search" id="stk-search" placeholder="Find a product, batch or fruit…" style="padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
+        <button class="btn-secondary" id="stk-print-btn" style="text-transform:none;letter-spacing:normal;">🖨 Print</button>
+        <button class="btn-secondary" id="stk-csv-btn" style="text-transform:none;letter-spacing:normal;">⬇ CSV</button>
+        <button class="btn-secondary" id="stk-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
+      </span>
+    </div>
+    <div class="prep-stats" id="stk-stats"></div>
+    <div id="stk-note"></div>
+    <div class="section-heading" style="margin-top:18px;">Finished products</div>
+    <div id="stk-products"></div>
+    <div class="section-heading" style="margin-top:22px;">Bulk fruit</div>
+    <div id="stk-bulk"></div>
   </div>
   <!-- 28 Nov 2026: order board (server Orders.gs) - orders imported by the Packing app, slips printed here -->
   <div id="mfg-orders" class="hidden">
@@ -805,6 +823,7 @@
   </div>
 </div>
 
+<div id="print-report"></div>
 <!-- the 80 mm slip (same as the Packing app's Blendid slip) -->
 <div id="print-slip">
   <div class="slip-header">
@@ -1066,6 +1085,7 @@ function mfgCloseModal_() { document.getElementById('prep-info-modal').classList
 function loadMfg_(manual) {
   if (mfgTab === 'cost') { loadCost_(manual); return; }
   if (mfgTab === 'orders') { loadOrders_(manual); return; }
+  if (mfgTab === 'stock') { loadStock_(manual); return; }
   if (!isBlendid_() || mfgLoading) return;
   mfgLoading = true;
   if (!mfgData) document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Loading stock…</p>';
@@ -1296,7 +1316,7 @@ function openMfgUsage_() {
 }
 // 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
 // goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
-let mfgTab = ['cost', 'prod', 'orders'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
+let mfgTab = ['cost', 'prod', 'orders', 'stock'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
 const costR_ = n => n === null || n === undefined ? '-' : 'R' + (Math.round(Number(n) * 100) / 100).toFixed(2);
 const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-weight:800;${g < 40 ? 'color:var(--crit);' : g < 55 ? 'color:var(--warn);' : 'color:var(--green);'}">${mfgQty_(g)}%</span>`;
 function setMfgTab_(t) {
@@ -1304,6 +1324,7 @@ function setMfgTab_(t) {
   document.getElementById('mfg-prod').classList.toggle('hidden', t !== 'prod');
   document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
   document.getElementById('mfg-orders').classList.toggle('hidden', t !== 'orders');
+  document.getElementById('mfg-stock').classList.toggle('hidden', t !== 'stock');
   document.querySelectorAll('[data-mfg-tab]').forEach(b => { const on = b.getAttribute('data-mfg-tab') === t; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); });
   if (boardView === 'mfg') loadMfg_(false);
 }
@@ -1831,6 +1852,108 @@ function fillSlip_(o) {
   document.getElementById('slip-unclassified-note').classList.add('hidden');
 }
 
+/* ---------------- STOCK ON HAND (28 Nov 2026; server StockView.gs) ---------------- */
+let stkData = null, stkLoading = false, stkFilter = '';
+function loadStock_(manual) {
+  if (!isBlendid_() || stkLoading) return;
+  stkLoading = true;
+  if (!stkData) document.getElementById('stk-products').innerHTML = '<p class="prep-meta">Loading stock…</p>';
+  apiGet('getBlendidStock', {}, manual || !stkData ? { loadingLabel: 'Loading stock…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+    .then(d => { stkData = d; renderStock_(); })
+    .catch(err => { document.getElementById('stk-products').innerHTML = '<p class="prep-meta">Could not load stock: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { stkLoading = false; });
+}
+function stkShown_() {
+  const q = document.getElementById('stk-search').value.trim().toLowerCase();
+  const prods = stkData.products.filter(p => (p.onHand !== 0 || p.noStockSent) && (!q || (p.product + ' ' + p.batches.map(b => b.batchNo).join(' ')).toLowerCase().includes(q)))
+    .filter(p => stkFilter !== 'expiring' || p.expiring30 > 0).filter(p => stkFilter !== 'nostock' || p.noStockSent > 0);
+  const lots = stkData.lots.filter(l => !q || (l.fruit + ' ' + l.lotNo + ' ' + l.farm).toLowerCase().includes(q));
+  return { prods, lots };
+}
+function renderStock_() {
+  if (!stkData) return;
+  const d = stkData, T = d.totals, money = d.withMoney;
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${stkFilter === key ? 'selected' : ''}" data-stk-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  const noStock = d.products.filter(p => p.noStockSent > 0).length;
+  document.getElementById('stk-stats').innerHTML =
+    tile('', T.products, 'Products in stock', mfgQty_(T.units) + ' units' + (money ? ' · ' + costR_(T.value) + ' at cost' : '') + '. Tap to list all.', '') +
+    tile('expiring', T.expiringProducts, 'Best-before within 30 days', 'Products with a batch running out of date. Tap to list them.', T.expiringProducts ? 'warn' : '') +
+    tile('nostock', noStock, 'Sent with no stock on record', 'Count these at the next stock-take. Tap to list them.', noStock ? 'crit' : '') +
+    tile('bulk', mfgQty_(T.bulkKg) + ' kg', 'Bulk fruit', T.lots + ' lot' + (T.lots === 1 ? '' : 's') + ' · ' + mfgQty_(T.bulkPallets) + ' pallets in the cold store' + (money ? ' · ' + costR_(T.bulkValue) : '') + '.', '');
+  document.querySelectorAll('[data-stk-filter]').forEach(el => el.onclick = () => {
+    const k = el.getAttribute('data-stk-filter');
+    if (k === 'bulk') { document.getElementById('stk-bulk').scrollIntoView({ behavior: 'smooth' }); return; }
+    stkFilter = stkFilter === k ? '' : k; renderStock_();
+  });
+  document.getElementById('stk-note').innerHTML = !d.stockStartDay
+    ? `<p style="color:var(--crit);font-weight:700;margin:6px 0 0;">No stock-take yet - these figures are only what has been logged since. Do the first count on the Production tab (📋 Stock-take) after the day's trucks have left.</p>`
+    : `<p class="prep-meta">Stock record since the stock-take on ${escapeHtml(mfgDate_(d.stockStartDay))}. Orders come off on their delivery day; batches add to it.${money && T.unpriced ? ` ${T.unpriced} item(s) have no cost price (no recipe / ingredient price) - left out of the value.` : ''}</p>`;
+  const { prods, lots } = stkShown_();
+  const bbTxt = p => !p.nextBestBefore ? '' : (() => { const b = p.batches[0]; return `<span style="${b.daysLeft !== null && b.daysLeft <= 30 ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(p.nextBestBefore))}${b.daysLeft !== null && b.daysLeft <= 60 ? ` (${b.daysLeft} d)` : ''}</span>`; })();
+  document.getElementById('stk-products').innerHTML = !prods.length ? '<p class="prep-meta">Nothing on hand' + (stkFilter ? ' for this filter' : '') + '.</p>' :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand</th><th>Batches</th><th>Next best-before</th><th>Last counted</th>${money ? '<th class="num">Cost each</th><th class="num">Value</th>' : ''}</tr>
+    ${prods.map(p => `<tr data-stk-product="${escapeHtml(p.key)}" style="cursor:pointer;">
+      <td><strong>${escapeHtml(p.product)}</strong>${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record</span>` : ''}${p.active ? '' : '<br><span class="prep-meta">not a stock item</span>'}</td>
+      <td class="num" style="font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</td>
+      <td>${p.batches.length}</td><td>${bbTxt(p)}</td>
+      <td class="prep-meta">${p.lastCount ? escapeHtml(fmtTime(p.lastCount.at)) + ' · ' + escapeHtml(p.lastCount.by) : '-'}</td>
+      ${money ? `<td class="num">${p.unitCost === null ? '<span class="prep-meta">-</span>' : costR_(p.unitCost)}</td><td class="num">${p.value === null ? '-' : costR_(p.value)}</td>` : ''}</tr>`).join('')}
+    ${money ? `<tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(prods.reduce((a, p) => a + Math.max(0, p.onHand), 0))}</strong></td><td colspan="4"></td><td class="num"><strong>${costR_(prods.reduce((a, p) => a + (p.value || 0), 0))}</strong></td></tr>` : ''}</table></div>`;
+  document.querySelectorAll('[data-stk-product]').forEach(el => el.onclick = () => openStockProduct_(el.getAttribute('data-stk-product')));
+  document.getElementById('stk-bulk').innerHTML = !lots.length ? '<p class="prep-meta">No bulk fruit on record.</p>' :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Fruit</th><th>Lot</th><th>Farm</th><th>In</th><th class="num">Cold store</th><th class="num">Freezer room</th><th class="num">Total kg</th>${money ? '<th class="num">Value</th>' : ''}</tr>
+    ${lots.map(l => `<tr data-stk-lot="${escapeHtml(l.lotNo)}" style="cursor:pointer;"><td><strong>${escapeHtml(l.fruit)}</strong></td><td>${escapeHtml(l.lotNo)}</td><td>${escapeHtml(l.farm)}${l.farmLotRef ? `<br><span class="prep-meta">${escapeHtml(l.farmLotRef)}</span>` : ''}</td><td>${escapeHtml(mfgDate_(l.receivedOn))}</td>
+      <td class="num">${l.coldPallets > 0 || l.coldKg > 0 ? `${mfgQty_(l.coldPallets)} pal<br><span class="prep-meta">${mfgKg_(l.coldKg)}</span>` : '-'}</td><td class="num">${l.freezerKg > 0 ? mfgKg_(l.freezerKg) : '-'}</td><td class="num"><strong>${mfgQty_(l.kg)}</strong></td>
+      ${money ? `<td class="num">${l.value === null ? '<span class="prep-meta">no price</span>' : costR_(l.value)}</td>` : ''}</tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-stk-lot]').forEach(el => el.onclick = () => openMfgLot_(el.getAttribute('data-stk-lot')));
+}
+function openStockProduct_(key) {
+  const p = stkData.products.find(x => x.key === key);
+  if (!p) return;
+  mfgModal_(p.product, `On hand ${mfgQty_(p.onHand)}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by + ' (' + mfgQty_(p.lastCount.counted) + ')' : ''}${stkData.withMoney && p.unitCost !== null ? ' · cost ' + costR_(p.unitCost) + ' each (' + p.costHow + ')' : ''}`,
+    `<table class="prep-table"><tr><th>Batch</th><th class="num">Left</th><th>Best before</th><th>Made</th></tr>
+    ${p.batches.map(b => `<tr data-stk-batch="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td>${escapeHtml(b.batchNo)}</td><td class="num"><strong>${mfgQty_(b.left)}</strong></td>
+      <td style="${b.daysLeft !== null && b.daysLeft <= 30 ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(b.bestBefore))}${b.daysLeft !== null ? ` (${b.daysLeft} d)` : ''}</td><td class="prep-meta">${b.madeAt ? fmtTime(b.madeAt) : ''}${b.madeBy ? ' · ' + escapeHtml(b.madeBy) : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="prep-meta">No batch with stock left.</td></tr>'}</table>
+    ${p.noStockSent ? `<p style="color:var(--crit);">${mfgQty_(p.noStockSent)} went out with no stock on record - count this product at the next stock-take.</p>` : ''}
+    <p class="prep-meta">Tap a batch to see where it went and to correct it.</p>`);
+  document.querySelectorAll('[data-stk-batch]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-stk-batch')));
+}
+function stockRows_() {
+  const { prods, lots } = stkShown_(), money = stkData.withMoney;
+  const head = ['Type', 'Product / fruit', 'Batch / lot', 'Qty', 'Unit', 'Best before / received', 'Where'].concat(money ? ['Cost each', 'Value'] : []);
+  const rows = [];
+  prods.forEach(p => {
+    if (!p.batches.length) rows.push(['Product', p.product, '', p.onHand, 'units', '', 'Freezer'].concat(money ? [p.unitCost ?? '', p.value ?? ''] : []));
+    p.batches.forEach(b => rows.push(['Product', p.product, b.batchNo, b.left, 'units', b.bestBefore, 'Freezer'].concat(money ? [p.unitCost ?? '', p.unitCost !== null ? Math.round(p.unitCost * b.left * 100) / 100 : ''] : [])));
+    if (p.noStockSent) rows.push(['Product', p.product, 'sent with no stock on record', -p.noStockSent, 'units', '', ''].concat(money ? ['', ''] : []));
+  });
+  lots.forEach(l => {
+    if (l.coldKg > 0) rows.push(['Bulk fruit', l.fruit, l.lotNo + ' (' + l.farm + ')', l.coldKg, 'kg (' + l.coldPallets + ' pallets)', l.receivedOn, 'Cold store'].concat(money ? ['', ''] : []));
+    if (l.freezerKg > 0) rows.push(['Bulk fruit', l.fruit, l.lotNo + ' (' + l.farm + ')', l.freezerKg, 'kg', l.receivedOn, 'Freezer room'].concat(money ? ['', ''] : []));
+    if (money && l.value !== null) rows[rows.length - 1][8] = l.value;
+  });
+  return { head, rows };
+}
+function stockCsv_() {
+  const { head, rows } = stockRows_();
+  const esc = v => { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csv = 'sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'Blendid stock ' + stkData.today + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function stockPrint_() {
+  const { head, rows } = stockRows_();
+  document.getElementById('print-report').innerHTML = `<h1>Blendid - stock on hand</h1><div class="pr-sub">${escapeHtml(fmtDateTimeFull(new Date()))} · ${escapeHtml(userName)}${stkData.stockStartDay ? ' · since stock-take ' + escapeHtml(stkData.stockStartDay) : ' · no stock-take yet'}</div>
+    <table class="pr-table" style="width:100%;border-collapse:collapse;"><tr>${head.map(h => `<th style="text-align:left;">${escapeHtml(h)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td>${escapeHtml(typeof v === 'number' ? mfgQty_(v) : v)}</td>`).join('')}</tr>`).join('')}</table>`;
+  document.getElementById('print-page-style').textContent = '@page{ size:A4; margin:12mm; }';
+  document.body.setAttribute('data-print-target', 'report');
+  const back = () => { window.removeEventListener('afterprint', back); document.body.setAttribute('data-print-target', 'slip'); document.getElementById('print-page-style').textContent = '@page{ size:80mm auto; margin:0; }'; };
+  window.addEventListener('afterprint', back);
+  setTimeout(() => window.print(), 150);
+}
+
 /* ---------------- start-up ---------------- */
 document.getElementById('login-btn').onclick = submitLogin;
 document.getElementById('login-name').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
@@ -1857,6 +1980,10 @@ document.getElementById('cost-search').oninput = () => renderCost_();
 document.getElementById('cost-list').onchange = (e) => { localStorage.setItem('df_cost_list', e.target.value); renderCost_(); };
 document.getElementById('cost-sold').onchange = () => renderCost_();
 document.getElementById('ord-refresh-btn').onclick = () => loadOrders_(true);
+document.getElementById('stk-refresh-btn').onclick = () => loadStock_(true);
+document.getElementById('stk-search').oninput = () => renderStock_();
+document.getElementById('stk-csv-btn').onclick = () => { if (stkData) stockCsv_(); };
+document.getElementById('stk-print-btn').onclick = () => { if (stkData) stockPrint_(); };
 document.getElementById('ord-search').oninput = () => renderOrders_();
 document.getElementById('ord-day').onchange = () => loadOrders_(true);
 if (userToken) showApp_(); else signOut('');
