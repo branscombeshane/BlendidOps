@@ -694,7 +694,7 @@
   #topbar .title{letter-spacing:3px;}
 </style>
 </head>
-<body class="biz-blendid">
+<body class="biz-blendid" data-print-target="slip">
 
 <div id="lock-screen" class="hidden">
   <div class="lock-box">
@@ -736,6 +736,21 @@
   <div style="display:flex;gap:8px;margin-bottom:14px;" id="mfg-tabs">
     <button class="btn-primary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
     <button class="btn-secondary" data-mfg-tab="cost" style="text-transform:none;letter-spacing:normal;">Recipes &amp; costing</button>
+    <button class="btn-secondary" data-mfg-tab="orders" style="text-transform:none;letter-spacing:normal;">Orders <span id="ord-tab-count"></span></button>
+  </div>
+  <!-- 28 Nov 2026: order board (server Orders.gs) - orders imported by the Packing app, slips printed here -->
+  <div id="mfg-orders" class="hidden">
+    <div class="section-heading">To print <span class="count" id="ord-toprint-count">0</span>
+      <span style="margin-left:auto;display:flex;gap:8px;">
+        <input type="search" id="ord-search" placeholder="Search invoice or customer…" style="padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
+        <button class="btn-secondary" id="ord-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
+      </span>
+    </div>
+    <div id="ord-toprint"></div>
+    <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Printed today</span> <span class="count" id="ord-printed-count">0</span>
+      <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
+    </div>
+    <div id="ord-printed"></div>
   </div>
   <div id="mfg-cost" class="hidden">
     <div class="section-heading">Recipes <span class="count" id="cost-count"></span>
@@ -788,6 +803,29 @@
     </div>
   </div>
 </div>
+
+<!-- the 80 mm slip (same as the Packing app's Blendid slip) -->
+<div id="print-slip">
+  <div class="slip-header">
+    <h1 id="slip-company">Blendid</h1>
+    <div class="slip-type" id="slip-type-label">Packing Slip</div>
+  </div>
+  <div class="slip-ref-line" id="slip-ref"></div>
+  <div class="slip-meta" id="slip-created"></div>
+  <div class="slip-meta hidden" id="slip-delivery-row"><strong>Delivery:</strong> <span id="slip-delivery"></span></div>
+  <div class="slip-meta" id="slip-customer-row"><strong>Customer:</strong> <span id="slip-customer"></span></div>
+  <div class="slip-meta hidden" id="slip-notes-row"><strong>Notes:</strong> <span id="slip-notes"></span></div>
+  <div class="slip-meta" id="slip-assigned-row"><strong>Assigned to:</strong> <span id="slip-packer"></span> at <span id="slip-assigned-time"></span></div>
+  <div class="slip-rule"></div>
+  <div class="slip-items" id="slip-items-body"></div>
+  <div class="slip-rule"></div>
+  <div class="slip-meta hidden" id="slip-unclassified-note"></div>
+  <div class="slip-footer">
+    <div id="slip-signature-label">Packer signature: ____________________</div>
+    <div id="slip-printed-time"></div>
+  </div>
+</div>
+<style id="print-page-style">@page{ size:80mm auto; margin:0; }</style>
 
 <div id="loading-indicator" aria-hidden="true"><div class="loading-box"><span class="spinner"></span><span id="loading-indicator-text">Working…</span></div></div>
 
@@ -868,7 +906,7 @@ function fmtTime(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 }
-function setBoardView() { alert('Blendid orders are still printed from the Packing app - they move to this site next.'); }
+function setBoardView() { setMfgTab_('orders'); }
 
 /* ---------------- sign-in ---------------- */
 let pwChangeWanted = false, pwSet = null;
@@ -1026,6 +1064,7 @@ function mfgModal_(title, sub, html, wide) {
 function mfgCloseModal_() { document.getElementById('prep-info-modal').classList.add('hidden'); }
 function loadMfg_(manual) {
   if (mfgTab === 'cost') { loadCost_(manual); return; }
+  if (mfgTab === 'orders') { loadOrders_(manual); return; }
   if (!isBlendid_() || mfgLoading) return;
   mfgLoading = true;
   if (!mfgData) document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Loading stock…</p>';
@@ -1256,13 +1295,14 @@ function openMfgUsage_() {
 }
 // 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
 // goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
-let mfgTab = localStorage.getItem('df_mfg_tab') === 'cost' ? 'cost' : 'prod', costData = null, costLoading = false;
+let mfgTab = ['cost', 'orders'].indexOf(localStorage.getItem('df_mfg_tab')) >= 0 ? localStorage.getItem('df_mfg_tab') : 'prod', costData = null, costLoading = false;
 const costR_ = n => n === null || n === undefined ? '-' : 'R' + (Math.round(Number(n) * 100) / 100).toFixed(2);
 const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-weight:800;${g < 40 ? 'color:var(--crit);' : g < 55 ? 'color:var(--warn);' : 'color:var(--green);'}">${mfgQty_(g)}%</span>`;
 function setMfgTab_(t) {
   mfgTab = t; localStorage.setItem('df_mfg_tab', t);
   document.getElementById('mfg-prod').classList.toggle('hidden', t !== 'prod');
   document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
+  document.getElementById('mfg-orders').classList.toggle('hidden', t !== 'orders');
   document.querySelectorAll('[data-mfg-tab]').forEach(b => { const on = b.getAttribute('data-mfg-tab') === t; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); });
   if (boardView === 'mfg') loadMfg_(false);
 }
@@ -1616,6 +1656,108 @@ function openMfgBatch_(batchNo) {
 }
 // Pick window: per line, batches (first expiry first) with quantities pre-filled from the server's suggestion.
 
+/* ---------------- ORDER BOARD (28 Nov 2026; server Orders.gs) ----------------
+   Orders still come from Sage through the Packing app; the slip is printed HERE and recorded here (who, shift, when).
+   Same 80 mm slip as before. Printing takes no stock - orders come off stock on their delivery day. */
+let ordData = null, ordLoading = false;
+function fmtDateLong(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+function fmtDateTimeFull(d) {
+  return d.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+function loadOrders_(manual) {
+  if (!isBlendid_() || ordLoading) return;
+  ordLoading = true;
+  const day = document.getElementById('ord-day').value || '';
+  if (!ordData) document.getElementById('ord-toprint').innerHTML = '<p class="prep-meta">Loading orders…</p>';
+  apiGet('getBlendidOrders', day ? { day: day } : {}, manual || !ordData ? { loadingLabel: 'Loading orders…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+    .then(d => { ordData = d; renderOrders_(); })
+    .catch(err => { document.getElementById('ord-toprint').innerHTML = '<p class="prep-meta">Could not load orders: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { ordLoading = false; });
+}
+function ordCardHtml_(o, printed) {
+  const today = ordData.today;
+  const late = !printed && o.deliveryDate && o.deliveryDate < today;
+  const due = !printed && o.deliveryDate === today;
+  const amended = o.amendedNote ? `<div class="order-notes" style="color:var(--crit);">Amended in Sage: ${escapeHtml(o.amendedNote)}</div>` : '';
+  const stamps = printed ? `<div class="order-arrived">🖨 ${escapeHtml(o.printedBy)}${o.printedShift ? ' · ' + escapeHtml(o.printedShift) : ''} · ${fmtTime(o.printedAt)}${o.printCount > 1 ? ` · reprinted ${o.printCount - 1}× (last ${escapeHtml(o.lastPrintedBy)} ${fmtTime(o.lastPrintedAt)})` : ''}</div>` : '';
+  return `<div class="order-card ${printed ? 'assigned' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
+    <div class="order-card-head"><div>
+      <div class="order-ref">${escapeHtml(o.sageRef)}</div>
+      <div class="order-customer">${escapeHtml(o.customerName || '')}</div>
+      ${o.notes ? `<div class="order-notes">${escapeHtml(o.notes)}</div>` : ''}${amended}
+      ${o.earlierVersionPrinted ? '<div class="order-notes" style="color:var(--crit);">Changed in Sage after its slip was printed - print the new one</div>' : ''}
+      ${o.createdAt ? `<div class="order-arrived">Arrived ${fmtTime(o.createdAt)}</div>` : ''}
+      ${o.deliveryDate ? `<div class="${late ? 'order-overdue' : 'order-deliver'}">${late ? '⚠ Was due ' : 'Deliver '}${fmtDateLong(o.deliveryDate)}</div>` : ''}
+      ${stamps}
+    </div></div>
+    <div class="item-summary"><span>${o.lines} item${o.lines === 1 ? '' : 's'}</span></div>
+    <button class="${printed ? 'btn-secondary' : 'assign-btn'}" data-ord-print="${escapeHtml(o.orderId)}">${printed ? '🖨 Reprint' : '🖨 Print slip'}</button>
+  </div>`;
+}
+function renderOrders_() {
+  if (!ordData) return;
+  const q = document.getElementById('ord-search').value.trim().toLowerCase();
+  const match = o => !q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q);
+  const tp = ordData.toPrint.filter(match), pr = ordData.printed.filter(match);
+  document.getElementById('ord-toprint-count').textContent = ordData.toPrint.length;
+  document.getElementById('ord-tab-count').textContent = ordData.toPrint.length ? '(' + ordData.toPrint.length + ')' : '';
+  document.getElementById('ord-printed-count').textContent = ordData.printed.length;
+  document.getElementById('ord-printed-label').textContent = ordData.day === ordData.today ? 'Printed today' : 'Printed on ' + fmtDateLong(ordData.day);
+  if (!document.getElementById('ord-day').value) document.getElementById('ord-day').value = ordData.day;
+  // To print, grouped by delivery day
+  const groups = {};
+  tp.forEach(o => { const k = o.deliveryDate || ''; (groups[k] = groups[k] || []).push(o); });
+  document.getElementById('ord-toprint').innerHTML = !tp.length ? `<div class="empty-board">${q ? 'No order matches.' : 'All slips printed 🎉'}</div>` :
+    Object.keys(groups).sort().map(k => `<div class="prep-meta" style="font-weight:800;margin:10px 0 4px;">${k ? (k < ordData.today ? 'Overdue - ' : k === ordData.today ? 'Today - ' : '') + 'deliver ' + escapeHtml(fmtDateLong(k)) : 'No delivery date'} · ${groups[k].length}</div>
+      <div class="order-grid">${groups[k].map(o => ordCardHtml_(o, false)).join('')}</div>`).join('');
+  document.getElementById('ord-printed').innerHTML = !pr.length ? '<div class="empty-board">No slips printed on this day.</div>' : `<div class="order-grid">${pr.map(o => ordCardHtml_(o, true)).join('')}</div>`;
+  document.querySelectorAll('[data-ord-print]').forEach(b => b.onclick = (e) => { e.stopPropagation(); printOrderSlip_(b.getAttribute('data-ord-print')); });
+  document.querySelectorAll('[data-ord]').forEach(c => c.onclick = () => openOrder_(c.getAttribute('data-ord')));
+}
+function ordFind_(id) { return ordData ? ordData.toPrint.concat(ordData.printed).find(o => o.orderId === id) : null; }
+function openOrder_(id) {
+  const o = ordFind_(id);
+  if (!o) return;
+  mfgModal_(o.sageRef + ' · ' + (o.customerName || ''), (o.deliveryDate ? 'Deliver ' + fmtDateLong(o.deliveryDate) : '') + (o.createdAt ? ' · arrived ' + fmtTime(o.createdAt) : ''),
+    `${o.notes ? `<p><strong>Notes:</strong> ${escapeHtml(o.notes)}</p>` : ''}
+    <table class="prep-table"><tr><th>Product</th><th class="num">Qty</th></tr>${o.items.map(it => `<tr><td>${escapeHtml(it.description)}</td><td class="num"><strong>${escapeHtml(String(it.qty))}</strong>${it.unit ? ' ' + escapeHtml(it.unit) : ''}</td></tr>`).join('')}</table>
+    ${o.printedAt ? `<p class="prep-meta">Slip printed by ${escapeHtml(o.printedBy)}${o.printedShift ? ' (' + escapeHtml(o.printedShift) + ')' : ''} ${fmtTime(o.printedAt)}${o.printCount > 1 ? ', reprinted ' + (o.printCount - 1) + '×' : ''}.</p>` : ''}
+    <button class="btn-primary" id="ord-modal-print" style="width:100%;margin-top:10px;">${o.printedAt ? '🖨 Reprint slip' : '🖨 Print slip'}</button>`);
+  document.getElementById('ord-modal-print').onclick = () => { mfgCloseModal_(); printOrderSlip_(id); };
+}
+function printOrderSlip_(id) {
+  apiPost('blendidPrintSlip', { orderId: id }, { loadingLabel: 'Printing…' }).then(o => {
+    fillSlip_(o);
+    setTimeout(() => window.print(), 150);
+    loadOrders_(false);
+  }).catch(err => { alert(err.message); loadOrders_(true); });
+}
+// Same slip as the Packing app printed for Blendid (80 mm roll).
+function fillSlip_(o) {
+  document.getElementById('print-page-style').textContent = '@page{ size:80mm auto; margin:0; }';
+  document.body.setAttribute('data-print-target', 'slip');
+  document.getElementById('slip-company').textContent = 'Blendid';
+  document.getElementById('slip-ref').textContent = o.sageRef;
+  document.getElementById('slip-created').textContent = 'Order in: ' + fmtTime(o.createdAt);
+  document.getElementById('slip-delivery-row').classList.toggle('hidden', !o.deliveryDate);
+  document.getElementById('slip-delivery').textContent = o.deliveryDate ? fmtDateLong(o.deliveryDate) : '';
+  document.getElementById('slip-customer').textContent = o.customerName || '';
+  document.getElementById('slip-notes').textContent = o.notes || '';
+  document.getElementById('slip-notes-row').classList.toggle('hidden', !o.notes);
+  document.getElementById('slip-packer').textContent = o.printedShift || o.printedBy;
+  document.getElementById('slip-assigned-time').textContent = fmtTime(o.printedAt);
+  document.getElementById('slip-printed-time').textContent = 'Printed: ' + fmtDateTimeFull(new Date());
+  document.getElementById('slip-items-body').innerHTML = o.items.map(it => `
+    <div class="slip-item">
+      <div class="slip-item-desc">${escapeHtml(it.description)}</div>
+      <div class="slip-item-meta"><span>${escapeHtml(it.department || 'Packing')}</span><span class="slip-item-qty">${escapeHtml(String(it.qty))}${it.unit ? ' ' + escapeHtml(it.unit) : ''}</span></div>
+    </div>`).join('');
+  document.getElementById('slip-unclassified-note').classList.add('hidden');
+}
+
 /* ---------------- start-up ---------------- */
 document.getElementById('login-btn').onclick = submitLogin;
 document.getElementById('login-name').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
@@ -1641,9 +1783,14 @@ document.getElementById('cost-ing-btn').onclick = () => { if (costData) openCost
 document.getElementById('cost-search').oninput = () => renderCost_();
 document.getElementById('cost-list').onchange = (e) => { localStorage.setItem('df_cost_list', e.target.value); renderCost_(); };
 document.getElementById('cost-sold').onchange = () => renderCost_();
+document.getElementById('ord-refresh-btn').onclick = () => loadOrders_(true);
+document.getElementById('ord-search').oninput = () => renderOrders_();
+document.getElementById('ord-day').onchange = () => loadOrders_(true);
 if (userToken) showApp_(); else signOut('');
 // refresh the plan every 5 minutes while the page is open and visible
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'prod') loadMfg_(false); }, 300000);
+// order board: new orders arrive from Sage every ~10 min - look every minute while it is open
+setInterval(() => { if (userToken && !document.hidden && mfgTab === 'orders') loadOrders_(false); }, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 </script>
