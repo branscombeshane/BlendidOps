@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="en" class="site-blendid">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Blendid">
+<title>Blendid Operations</title>
+<!-- Blendid's own site (ops.blendid.co.za), separate from Daily Fruit since 28 Nov 2026. Built by build_site.py from the
+     Blendid screens of the old shared site; talks only to the Blendid Manufacturing app. -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2026-11-28b">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=2026-11-28b">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026-11-28b">
+<style>
+  :root{
+    /* Brand accent — the real Daily Fruit logo orange (same darkened-for-
+       white-text-contrast pair reused across Packing & Production and
+       Dispatch, since both hardcode white text on these two colours
+       throughout rather than through a text-colour variable). */
+    --green:#BA561C;
+    --green-dark:#8A3D12;
+    --bg:#f4f6f4;
+    --card:#ffffff;
+    --ink:#182018;
+    --muted:#6b7a6d;
+    --line:#e1e7e1;
+    --warn:#e8a325;
+    --warn-bg:#fff6e2;
+    --crit:#d1392b;
+    --crit-bg:#fdecea;
+    --ok-bg:#eef7ee;
+    --info:#3a6ea8;
+    --info-bg:#eaf1fa;
+  }
+  *{box-sizing:border-box;}
+  /* NOTE: do not add overflow-x:hidden here. Per the CSS spec, an element
+     can't have overflow-x non-"visible" while overflow-y stays "visible" -
+     the browser silently promotes overflow-y to "auto" instead, turning
+     body into an actual scrollable box. That's invisible on ordinary page
+     scrolling, but it showed up as a real scrollbar rendered on top of
+     printed labels (Production > Print labels) once this was added as a
+     mobile-overflow safety net - removed for that reason. The two real
+     fixes for the mobile issue (admin-tabs' own contained horizontal
+     scroll, and the Users-tab row stacking below ~520px) don't have this
+     problem and are enough on their own. */
+  html,body{height:100%;max-width:100%;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);
+    color:var(--ink);
+    -webkit-tap-highlight-color:transparent;
+    user-select:none;
+  }
+  input,textarea{user-select:text;}
+  button{font-family:inherit;cursor:pointer;}
+  .hidden{display:none !important;}
+
+  /* ---------- top bar ---------- */
+  #topbar{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px 20px;background:var(--green);color:#fff;
+    position:sticky;top:0;z-index:20;
+  }
+  #topbar .title{font-size:20px;font-weight:700;letter-spacing:.3px;}
+  /* Blendid (27 Nov 2026): same app, its own colour so nobody mistakes which business's board they are on */
+  /* Blendid brand (blendid.co.za, Shane 27 Nov 2026): black and white, champagne accent from the packaging, spaced
+     capitals. Overrides the brand variables, so every button / active tab / heading follows. Late/urgent colours stay. */
+  body.biz-blendid{--green:#111111;--green-dark:#000000;--bg:#ffffff;--ink:#111111;--muted:#77706a;--line:#e7e2d9;}
+  body.biz-blendid #topbar{background:#000;border-bottom:3px solid #c8b48f;}
+  body.biz-blendid #topbar .title{text-transform:uppercase;letter-spacing:3px;font-weight:600;}
+  body.biz-blendid .section-heading{letter-spacing:2px;}
+  body.biz-blendid .view-toggle-btn.active{color:#000;}
+  .biz-tag{display:inline-block;background:#f1ebe0;color:#6b5a3a;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;margin-left:6px;}
+  #topbar .sub{font-size:13px;opacity:.85;font-weight:400;}
+  #topbar .right{display:flex;align-items:center;gap:10px;}
+  .pill-btn{
+    background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);
+    color:#fff;padding:8px 14px;border-radius:20px;font-size:14px;font-weight:600;
+  }
+  .icon-btn{
+    background:rgba(255,255,255,.15);border:none;color:#fff;
+    width:38px;height:38px;border-radius:50%;font-size:18px;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .view-toggle{display:flex;background:rgba(255,255,255,.15);border-radius:20px;padding:3px;gap:2px;}
+  .view-toggle-btn{background:transparent;border:none;color:#fff;padding:8px 16px;border-radius:16px;font-size:14px;font-weight:700;opacity:.85;}
+  .view-toggle-btn.active{background:#fff;color:var(--green-dark);opacity:1;}
+
+  /* ---------- packer tiles (used inside the assign modal) ---------- */
+  .tile-grid{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));
+    gap:16px;width:100%;max-width:900px;
+  }
+  .packer-tile{
+    background:var(--card);border:2px solid var(--line);border-radius:16px;
+    padding:26px 14px;font-size:19px;font-weight:700;color:var(--ink);
+    text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06);
+  }
+  .packer-tile:active{background:var(--green);color:#fff;border-color:var(--green);}
+  .empty-note{color:var(--muted);text-align:center;font-size:15px;max-width:420px;}
+
+  /* ---------- board ---------- */
+  #board-view,#mfg-view{padding:18px;max-width:1400px;margin:0 auto;}
+  .section-heading{
+    font-size:15px;font-weight:700;color:var(--muted);text-transform:uppercase;
+    letter-spacing:.6px;margin:26px 0 12px;display:flex;align-items:center;gap:10px;
+  }
+  .section-heading .count{
+    background:var(--line);color:var(--ink);border-radius:12px;padding:1px 9px;font-size:13px;
+  }
+  .order-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;}
+
+  .tally-panel{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;}
+  .tally-card{background:var(--card);border-radius:14px;border:2px solid var(--line);padding:14px 16px;}
+  .tally-family{font-size:16px;font-weight:800;display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
+  .tally-family-total{font-size:15px;font-weight:800;color:var(--green-dark);white-space:nowrap;}
+  .tally-variant{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;color:var(--muted);padding:4px 0;border-top:1px dashed var(--line);margin-top:6px;}
+  .tally-variant:first-of-type{margin-top:8px;}
+  /* Each shift's Dashboard "Production totals" block is its own bordered
+     panel (not just a heading + whitespace) so one shift's numbers never
+     get visually mistaken for another's at a glance. */
+  .tally-shift-group{
+    margin-bottom:18px;
+    background:var(--card);border:2px solid var(--line);border-radius:16px;
+    padding:16px;
+  }
+  .tally-shift-group:last-child{margin-bottom:0;}
+  .tally-shift-heading{
+    display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+    font-size:16px;font-weight:800;color:var(--ink);padding:0 2px 12px;
+    border-bottom:2px solid var(--line);margin-bottom:14px;
+  }
+  .tally-shift-count{font-size:12.5px;font-weight:700;color:var(--muted);}
+  /* Shift-level grand totals - Total KG / Total EACH / Other - sitting above
+     that shift's full per-product breakdown. */
+  .shift-grand-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;}
+  .shift-grand-total{background:var(--ok-bg);border-radius:12px;padding:10px 14px;border:2px solid transparent;cursor:pointer;transition:border-color .12s,background .12s;}
+  .shift-grand-total:hover{border-color:var(--green);}
+  .shift-grand-total.selected{border-color:var(--green-dark);}
+  .shift-grand-total .sgt-label{font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
+  .shift-grand-total .sgt-value{font-size:21px;font-weight:800;color:var(--green-dark);margin-top:2px;}
+  .shift-grand-total.other{background:var(--info-bg);}
+  .shift-grand-total.other .sgt-value{color:var(--info);}
+  .shift-grand-total.other.selected{border-color:var(--info);}
+  /* Compact Production totals (Dashboard + Data History, 24 Nov 2026 - Shane: the cards took too much space).
+     One line per product family in newspaper columns, variants as small indented lines; totals as slim chips. */
+  .tally-shift-group.compact{padding:10px 14px;margin-bottom:12px;}
+  .tally-shift-group.compact .tally-shift-heading{flex-wrap:wrap;align-items:center;padding:0 0 8px;margin-bottom:8px;border-bottom-width:1px;}
+  .tc-head-left{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+  .tc-chips{display:flex;gap:6px;flex-wrap:wrap;}
+  .tally-shift-group.compact .shift-grand-total{padding:3px 10px;border-radius:999px;display:flex;align-items:baseline;gap:6px;}
+  .tally-shift-group.compact .shift-grand-total .sgt-label{font-size:11px;}
+  .tally-shift-group.compact .shift-grand-total .sgt-value{font-size:15px;margin-top:0;}
+  .tally-compact{columns:230px;column-gap:28px;}
+  .tc-fam{break-inside:avoid;padding:3px 0 4px;border-bottom:1px solid var(--line);}
+  .tc-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:14px;line-height:1.35;}
+  .tc-row .tc-name{font-weight:700;}
+  .tc-row .tc-qty{font-weight:800;color:var(--green-dark);white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .tc-row.tc-var{font-size:12.5px;color:var(--muted);padding-left:12px;}
+  .tc-row.tc-var .tc-name{font-weight:400;}
+  .tc-row.tc-var .tc-qty{font-weight:600;color:var(--muted);}
+  .prod-actions{display:flex;gap:8px;margin-top:12px;}
+  .prod-actions .btn-secondary{flex:1;margin-top:0;}
+  .prod-actions .btn-primary{flex:1;margin-top:0;}
+  .prod-done-note{font-size:12px;color:var(--green-dark);font-weight:600;margin-top:2px;}
+  .card-actions{display:flex;gap:8px;margin-top:12px;}
+  .card-actions .btn-secondary{flex:1;margin-top:0;padding:9px 12px;font-size:13px;}
+  /* ---------- production PREP tiles (PrepPlan.gs) ---------- */
+  .prep-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;margin-bottom:16px;}
+  .prep-shift-heading{grid-column:1/-1;font-size:13px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:6px 0 0;}
+  .prep-card{background:var(--card);border-radius:14px;border:2px solid var(--line);border-left:8px solid #e0a030;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .prep-card.done{opacity:.72;border-left-color:#3d9a55;}
+  .prep-card.skipped{opacity:.6;border-left-color:#bbb;}
+  .prep-card.short{border-left-color:#c0392b;}
+  .prep-recv{background:#fff8e6;border:2px solid #e0a030;border-radius:14px;padding:14px 16px;margin:10px 0 14px;}
+  .prep-recv h3{margin:0 0 6px;font-size:16px;}
+  .prep-recv-row{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:4px 0;border-bottom:1px solid #f0dfb5;}
+  .prep-flag-short{color:#c0392b;font-weight:800;}
+  .prep-flag-ok{color:#2e7d43;font-weight:700;}
+  .why-step{border:2px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0;}
+  .why-step h4{margin:0 0 8px;font-size:15px;}
+  .why-num{display:inline-block;background:#e0a030;color:#fff;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;font-size:13px;margin-right:6px;}
+  .why-bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px;}
+  .why-bar-label{flex:0 0 42%;}
+  .why-bar-track{flex:1;background:#eee;border-radius:6px;height:16px;overflow:hidden;}
+  .why-bar-fill{height:100%;background:#9bb7d4;}
+  .why-bar-fill.used{background:#e0a030;}
+  .why-bar-val{flex:0 0 74px;text-align:right;font-weight:700;}
+  .why-result{background:var(--ok-bg);border-radius:12px;padding:12px 14px;font-size:15px;font-weight:700;margin-top:10px;}
+  .prep-recv-input{width:110px;padding:8px;font-size:16px;border:2px solid var(--line);border-radius:8px;}
+  .prep-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+  .prep-item-name{font-size:19px;font-weight:800;}
+  .prep-shift-badge{font-size:11.5px;font-weight:800;text-transform:uppercase;background:var(--ok-bg);color:var(--green-dark);padding:2px 9px;border-radius:10px;white-space:nowrap;}
+  .prep-target{font-size:28px;font-weight:800;color:var(--green-dark);margin-top:6px;}
+  .prep-target small{font-size:14px;color:var(--muted);font-weight:700;}
+  .prep-bar{height:12px;background:var(--line);border-radius:7px;overflow:hidden;margin:8px 0 6px;}
+  .prep-bar > span{display:block;height:100%;background:var(--green);}
+  .prep-meta{font-size:12.5px;color:var(--muted);font-weight:600;margin-top:4px;}
+  .impact-verdict{margin:12px 0;padding:12px 14px;border-radius:10px;border-left:6px solid var(--line);background:var(--card);font-size:14.5px;line-height:1.45;}
+  .impact-verdict.better{border-left-color:#3d9a55;background:var(--ok-bg);}
+  .impact-verdict.worse{border-left-color:var(--crit);background:#fbeceb;}
+  .impact-verdict.same{border-left-color:var(--warn);}
+  .impact-verdict.early,.impact-verdict.notstarted{border-left-color:#9aa;}
+  .prep-table tr.pilot-week td{background:var(--ok-bg);}
+  .prep-table{width:100%;border-collapse:collapse;font-size:14px;}
+  .prep-table th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:6px 6px;border-bottom:2px solid var(--line);}
+  .prep-table td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top;}
+  .prep-table td.num,.prep-table th.num{text-align:right;white-space:nowrap;}
+  .order-card{
+    background:var(--card);border-radius:14px;border:2px solid var(--line);
+    padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);position:relative;overflow:hidden;
+  }
+  .order-card.flag-ok{border-left:8px solid #79b98a;}
+  .order-card.flag-warn{border-left:8px solid var(--warn);background:var(--warn-bg);}
+  .order-card.flag-crit{border-left:8px solid var(--crit);background:var(--crit-bg);animation:pulse 1.6s infinite;}
+  .order-card.assigned{border-left:8px solid var(--green);opacity:.92;}
+  .order-card.scheduled{border-left:8px solid var(--info);}
+  @keyframes pulse{0%,100%{box-shadow:0 1px 3px rgba(0,0,0,.06);}50%{box-shadow:0 0 0 4px rgba(209,57,43,.18);}}
+
+  .order-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;}
+  .order-ref{font-size:18px;font-weight:800;}
+  .order-customer{font-size:14px;color:var(--muted);margin-top:2px;}
+  .order-notes{font-size:12px;color:var(--ink);font-weight:600;margin-top:2px;}
+  .order-arrived{font-size:12px;color:var(--muted);margin-top:2px;}
+  .order-deliver{font-size:12px;color:var(--info);font-weight:700;margin-top:2px;}
+  /* Monday shift split (23 Nov 2026) */
+  .owner-line{font-size:12px;font-weight:700;margin-top:4px;padding:3px 8px;border-radius:6px;display:inline-block;background:#eef3fb;color:#1d4f91;}
+  .owner-line.own{background:#e3f4e8;color:#1b6b34;}
+  .owner-line.other{background:#f1f1f1;color:#666;}
+  .order-card.other-shift{opacity:.55;}
+  .move-shift-btn{margin-top:8px;font-size:12px;padding:6px 10px;}
+  .split-bar{background:#eef3fb;border:1px solid #c9d8ef;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-size:14px;line-height:1.6;}
+  .split-bar .btn-secondary{margin-left:8px;padding:4px 10px;font-size:13px;}
+  .order-overdue{font-size:12px;color:var(--crit);font-weight:700;margin-top:2px;}
+  .order-amended{font-size:12px;font-weight:700;margin-top:4px;padding:4px 8px;border-radius:6px;background:#fff4d6;color:#7a4b00;border:1px solid #f0c36d;}
+  .order-amended-detail{font-weight:500;margin-top:2px;white-space:normal;}
+  .schedule-badge{
+    font-size:13px;font-weight:700;padding:4px 10px;border-radius:20px;white-space:nowrap;
+    background:var(--info-bg);color:var(--info);
+  }
+  .age-badge{
+    font-size:13px;font-weight:700;padding:4px 10px;border-radius:20px;white-space:nowrap;
+    background:#e9efe9;color:var(--green-dark);
+  }
+  .flag-warn .age-badge{background:var(--warn);color:#3a2a00;}
+  .flag-crit .age-badge{background:var(--crit);color:#fff;}
+
+  .item-list{margin:12px 0 6px;padding:0;list-style:none;}
+  .item-list li{
+    display:flex;justify-content:space-between;gap:10px;font-size:14px;
+    padding:5px 0;border-bottom:1px dashed var(--line);
+  }
+  .item-list li:last-child{border-bottom:none;}
+  .item-desc{font-weight:600;}
+  .item-desc.is-production{color:var(--muted);font-weight:500;}
+  .item-qty{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;}
+  .item-qty-done{color:var(--ink);font-weight:600;}
+  .partial-qty-input{width:70px;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-align:right;}
+  .partial-remaining-note{color:var(--muted);font-size:12px;white-space:nowrap;}
+  .prod-progress-note{font-size:12px;color:var(--warn);font-weight:600;margin-top:2px;}
+  .dept-tag{
+    font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;
+    padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:middle;
+  }
+  .dept-tag.packing{background:var(--ok-bg);color:var(--green-dark);}
+  .dept-tag.production{background:#ece7f7;color:#5b3fa0;}
+  .dept-tag.unclassified{background:var(--warn);color:#3a2a00;}
+
+  .item-summary{margin:10px 0 2px;font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+
+  /* ---------- quick bar: search + jump-to-section counts ---------- */
+  #quick-bar{
+    position:sticky;top:0;z-index:15;background:var(--bg);
+    padding:10px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    border-bottom:1px solid var(--line);max-width:1400px;margin:0 auto;
+  }
+  /* Shared by the Packing/Production quick bar's #order-search AND Data
+     History's own #history-search below - same look, same "order # or
+     customer" filtering behavior, just scoped to different cards. */
+  .order-search-input{
+    padding:9px 14px;border:2px solid var(--line);border-radius:20px;font-size:14px;
+    min-width:220px;flex:0 1 260px;background:var(--card);color:var(--ink);
+  }
+  .history-search-bar{margin:0 0 18px;}
+  .quick-pills{display:flex;gap:8px;flex-wrap:wrap;}
+  .quick-pill{
+    background:var(--card);border:2px solid var(--line);border-radius:20px;
+    padding:6px 14px;font-size:13.5px;font-weight:700;color:var(--ink);
+    display:flex;align-items:center;gap:6px;
+  }
+  .quick-pill b{color:var(--green-dark);font-weight:800;}
+  .section-heading{scroll-margin-top:var(--sticky-h, 120px);}
+  .order-card.search-hidden{display:none;}
+
+  .assigned-strip{
+    margin-top:10px;font-size:13.5px;font-weight:600;color:var(--green-dark);
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  /* Production's view-modal status can have up to three lines (slip printed,
+     labels printed, completed - each possibly by a different person), unlike
+     every other use of .assigned-strip which is always exactly one row of
+     two facts. .stacked switches the same container to a column of rows. */
+  .assigned-strip.stacked{flex-direction:column;align-items:stretch;gap:6px;}
+  .assigned-strip-row{display:flex;justify-content:space-between;align-items:center;}
+  .assign-btn{
+    width:100%;margin-top:12px;background:var(--green);color:#fff;border:none;
+    padding:13px;border-radius:10px;font-size:16px;font-weight:700;
+  }
+  .assign-btn:active{background:var(--green-dark);}
+
+  .empty-board{color:var(--muted);text-align:center;padding:60px 20px;font-size:16px;}
+
+  /* ---------- modal ---------- */
+  .modal-overlay{
+    position:fixed;inset:0;background:rgba(10,20,10,.55);
+    display:flex;align-items:center;justify-content:center;z-index:100;padding:16px;
+  }
+  .modal-box{
+    background:#fff;border-radius:16px;padding:24px;max-width:440px;width:100%;
+    max-height:88vh;overflow-y:auto;
+  }
+  .modal-box h2{margin:0 0 6px;font-size:20px;}
+  .modal-box .modal-sub{color:var(--muted);font-size:14px;margin-bottom:16px;}
+  .modal-actions{display:flex;gap:10px;margin-top:20px;}
+  .modal-actions button{
+    flex:1;padding:14px;border-radius:10px;font-size:16px;font-weight:700;border:none;
+  }
+  .btn-cancel{background:#eee;color:var(--ink);}
+  .btn-confirm{background:var(--green);color:#fff;}
+
+  /* ---------- packer tile keypad style ---------- */
+  .field{margin-bottom:14px;}
+  .field label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px;}
+  .field input,.field textarea,.field select{
+    width:100%;padding:11px 12px;border:2px solid var(--line);border-radius:9px;font-size:15px;
+  }
+
+  /* ---------- admin ---------- */
+  #admin-overlay{
+    position:fixed;inset:0;background:var(--bg);z-index:90;overflow-y:auto;
+  }
+  .admin-header{
+    background:var(--green-dark);color:#fff;padding:16px 20px;
+    display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;
+  }
+  .admin-tabs{
+    display:flex;gap:8px;padding:14px 20px 0;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+  }
+  .admin-tabs::-webkit-scrollbar{display:none;}
+  .admin-tab{
+    padding:10px 16px;border-radius:10px 10px 0 0;background:#e6ece6;border:none;
+    font-weight:700;color:var(--muted);font-size:14px;flex-shrink:0;white-space:nowrap;
+  }
+  .admin-tab.active{background:#fff;color:var(--green-dark);}
+  .admin-panel{background:#fff;padding:22px;max-width:760px;margin:0 auto 40px;border-radius:0 0 14px 14px;}
+  .admin-panel h3{margin-top:0;}
+  .btn-primary{background:var(--green);color:#fff;border:none;padding:12px 18px;border-radius:9px;font-weight:700;font-size:15px;}
+  .btn-secondary{background:#eee;color:var(--ink);border:none;padding:10px 16px;border-radius:9px;font-weight:700;font-size:14px;}
+  .packer-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);}
+  .toggle{
+    width:46px;height:26px;border-radius:14px;background:#ccc;position:relative;border:none;flex-shrink:0;
+  }
+  .toggle.on{background:var(--green);}
+  .toggle .knob{
+    position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;
+    transition:left .15s;
+  }
+  .toggle.on .knob{left:23px;}
+  /* Multiple-shift picker for Packers/Kitchen Managers - one toggle chip per
+     defined shift, so someone who works more than one shift can be checked
+     into all of them instead of being forced to pick just one. */
+  .shift-chip{
+    background:var(--bg);border:2px solid var(--line);border-radius:14px;
+    padding:5px 12px;font-size:12.5px;font-weight:700;color:var(--muted);
+  }
+  .shift-chip.on{background:var(--green);border-color:var(--green);color:#fff;}
+  .shift-chip-label{font-size:12px;color:var(--muted);margin-right:2px;}
+  /* Data History's Completed-on/Delivery-date search toggle - a plain
+     exclusive two-option switch (unlike the multi-select .shift-chip above,
+     only one of these is ever "on" at a time). */
+  .history-heading{flex-wrap:wrap;row-gap:8px;}
+  .mode-toggle{display:flex;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:2px;gap:2px;margin-left:auto;}
+  .mode-toggle-btn{background:transparent;border:none;color:var(--muted);padding:7px 13px;border-radius:9px;font-size:12.5px;font-weight:700;}
+  .mode-toggle-btn.on{background:var(--green);color:#fff;}
+  .result-box{margin-top:14px;padding:12px 14px;border-radius:9px;background:var(--ok-bg);font-size:14px;}
+  .result-box.error{background:var(--crit-bg);color:var(--crit);}
+  .log-row{font-size:13px;color:var(--muted);padding:4px 0;border-bottom:1px dashed var(--line);}
+
+  /* ---------- print slip (Epson TM-T20III, 80mm thermal receipt roll) ----------
+     Thermal receipt printers aren't a fixed page size like A4/Letter - they're a
+     continuous roll that's only constrained in WIDTH (80mm), so @page uses
+     "auto" height (no page breaks). #print-slip is sized to the FULL 80mm page
+     width (matching @page below) with its own 4mm left/right padding creating
+     an equal safety margin on BOTH edges - not just extra blank space on one
+     side - because Shane's actual prints were shaving the first character off
+     every left-aligned line (Order/Customer/Notes/item names all missing their
+     first letter): the box used to be narrower than the page but pinned flush
+     to the LEFT edge with all the spare width sitting unused on the right, so
+     there was zero buffer wherever the real printer's printable area starts
+     even a hair inside the nominal 80mm roll width. Symmetric padding on a
+     full-width box fixes that regardless of which edge (or both) a given
+     printer trims. No background fills (thermal heads render those as slow,
+     ink-heavy dithering) and no table borders (heavy on a thermal head and
+     wastes width on a narrow slip) - items are stacked description-then-details
+     blocks instead, separated by thin dashed rules, closer to a real
+     receipt/kitchen ticket than a printed table. If your roll is 58mm instead
+     of 80mm, change the two "80mm" values below (the @page one too, just
+     after #print-labels) to match.
+
+     Production also prints LABELS on a completely different, second printer
+     (an Argox D2-250 desktop label printer, fixed 58mm x 43mm die-cut label
+     stock - not a continuous roll like the receipt printer, so its @page needs
+     an exact size, not "auto"). Two different physical page sizes can't both
+     be active at once, so the @page rule itself lives in a separate, tiny
+     <style id="print-page-style"> tag (see just before </body>) that JS
+     overwrites right before each print call and restores back to the slip
+     size afterward - see printSlipForOrder/printProductionSlipForOrder vs.
+     printProductionLabelsForOrder. Which of #print-slip/#print-labels is
+     actually shown is controlled by body[data-print-target], set the same way. */
+  #print-slip{display:none;}
+  #print-labels{display:none;}
+  #print-report{display:none;}
+  .prod-report-bar{display:flex;justify-content:flex-end;margin:0 0 10px;}
+  /* Rev counter (26 Nov 2026): staff on duty vs work left, managers only */
+  .rev-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:10px;margin:0 0 10px;}
+  .rev-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px;display:flex;gap:10px;align-items:center;cursor:pointer;}
+  .rev-card:hover{border-color:var(--ink);}
+  .rev-card svg{flex:0 0 92px;width:92px;height:54px;}
+  .rev-info{flex:1;min-width:0;font-size:12.5px;line-height:1.4;color:var(--muted);}
+  .rev-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:14px;font-weight:800;color:var(--ink);}
+  .rev-pct{font-size:18px;font-weight:800;}
+  .rev-info .rev-msg{display:inline;margin-left:6px;}
+  .fold-head{cursor:pointer;user-select:none;}
+  .fold-caret{display:inline-block;width:14px;color:var(--muted);}
+  .fold-hidden{display:none!important;}
+  .prep-recv.compact{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;}
+  .prep-recv.compact .prep-recv-what{flex:1;min-width:240px;font-size:14px;}
+  .prep-recv.compact button{margin:0!important;width:auto!important;white-space:nowrap;}
+  .rev-ok{color:#1b7a3a;} .rev-warn{color:#b26a00;} .rev-bad{color:#b3261e;}
+  .rev-msg{font-weight:700;margin-top:2px;}
+  .rev-foot{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin-top:-4px;}
+  .rev-foot button{font-size:12px;padding:3px 10px;}
+  .pr-table{border-collapse:collapse;width:100%;font-size:13px;}
+  .pr-table th,.pr-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #e5e5e5;vertical-align:top;}
+  .pr-table td.num,.pr-table th.num{text-align:right;white-space:nowrap;}
+  .pr-table tr.pr-prod td{font-weight:700;background:#f3f6fb;border-top:1px solid #c9d4e4;}
+  .pr-table tr.pr-total td{font-weight:700;border-bottom:2px solid #999;}
+  .pr-table tr.pr-grand td{font-weight:800;font-size:14px;border-top:2px solid #333;}
+  .pr-done{color:#1b6b34;font-weight:700;}
+  @media print{
+    /* Hiding the rest of the app with visibility:hidden (the previous
+       approach here) does NOT remove those elements from layout - the whole
+       app (every order card, every Admin list/tab, however tall it happens
+       to be at print time) still occupies its normal document height, just
+       invisibly. That's what was causing "3 sheets of paper" and 2 extra
+       blank prints per slip on Shane's Mac even after the Roll Paper 80mm
+       size was set correctly: Chrome's print pagination paginates the whole
+       (invisible) app's height, not just the one visibly-printed block -
+       confirmed by reproducing it with a plain tall hidden div and watching
+       the page count grow, then confirming display:none instead of
+       visibility:hidden made it go away (visibility:hidden was tried first
+       and did NOT fix it - display:none, which removes an element from
+       layout entirely rather than just hiding it visually, is the part that
+       actually matters here). #print-slip and #print-labels are both direct
+       children of <body> with no wrapper, so this hides every OTHER direct
+       child instead - their own internal contents are never touched by this
+       rule at all, so nothing needs its display re-declared. */
+    body > *:not(#print-slip):not(#print-labels):not(#print-report){display:none!important;}
+    body[data-print-target="report"] #print-report{display:block;font-family:Arial,Helvetica,sans-serif;color:#000;font-size:11px;}
+    body[data-print-target="report"] #print-report h1{font-size:17px;margin:0 0 2px;}
+    body[data-print-target="report"] #print-report .pr-sub{font-size:10.5px;margin:0 0 8px;}
+    body[data-print-target="report"] #print-report .pr-table{font-size:10.5px;}
+    body[data-print-target="report"] #print-report .pr-table th,body[data-print-target="report"] #print-report .pr-table td{padding:2px 5px;border-bottom:1px solid #bbb;}
+    body[data-print-target="report"] #print-report .pr-table tr{break-inside:avoid;}
+    body[data-print-target="report"] #print-report .pr-tick{display:inline-block;width:11px;height:11px;border:1px solid #000;}
+    body[data-print-target="slip"] #print-slip{
+      display:block;position:absolute;top:0;left:0;
+      width:80mm;padding:3.5mm 4mm;
+      font-family:Arial,Helvetica,sans-serif;color:#000;font-size:14.5px;line-height:1.4;
+    }
+    .slip-header{text-align:center;border-bottom:1px dashed #000;padding-bottom:7px;margin-bottom:7px;}
+    .slip-header h1{font-size:19px;margin:0 0 2px;}
+    .slip-type{font-size:13px;text-transform:uppercase;letter-spacing:1px;}
+    .slip-ref-line{font-size:24px;font-weight:700;text-align:center;margin:7px 0;}
+    .slip-meta{font-size:14.5px;margin-top:4px;word-break:break-word;}
+    .slip-rule{border-top:1px dashed #000;margin:9px 0;}
+    .slip-items{margin-top:5px;}
+    .slip-item{padding:5px 0;border-bottom:1px dashed #999;}
+    .slip-item-desc{font-size:16px;font-weight:700;word-break:break-word;}
+    .slip-item-meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-top:2px;}
+    .slip-item-qty{font-size:18px;font-weight:700;white-space:nowrap;}
+    .slip-footer{margin-top:11px;font-size:12.5px;}
+    .slip-footer div{margin-top:4px;}
+
+    /* One label per 58mm x 43mm die-cut sheet - break-after:page moves to the
+       next physical label instead of trying to fit more than one per sheet.
+       Every measurement below was rescaled down from the original 100mm x
+       75mm design (roughly 0.58x linearly, ~1/3 the print area) rather than
+       just shrunk arbitrarily - product name/qty stays the largest, most
+       prominent text since it's what a packer checks at a glance, the detail
+       rows shrink the most since they're reference info once printed, and
+       the logo shrinks enough to not crowd out either. Shrunk again (and the
+       detail rows/notice/address below added) to fit the fixed compliance
+       text every label now needs alongside the original fields - still
+       comfortably inside the 43mm height in testing with worst-case (long
+       customer name + long description) data. overflow:hidden on .label-page
+       is a safety net, not a design choice - if a genuinely long value ever
+       gets clipped by it, that's a sign these sizes need revisiting, not
+       that overflow:hidden is doing its job correctly. */
+    body[data-print-target="labels"] #print-labels{
+      display:block;position:absolute;top:0;left:0;
+      font-family:Arial,Helvetica,sans-serif;color:#000;
+    }
+    .label-page{
+      /* Asymmetric padding, right side much wider than left - see the long
+         comment on .label-row below for why. */
+      width:58mm;height:43mm;box-sizing:border-box;padding:1.8mm 5mm 1.8mm 2.5mm;
+      display:flex;flex-direction:column;justify-content:space-between;
+      page-break-after:always;break-after:page;overflow:hidden;
+    }
+    .label-page:last-child{page-break-after:auto;break-after:auto;}
+    .label-logo-row{display:flex;align-items:center;justify-content:center;min-height:4mm;}
+    .label-logo-row img{max-height:5.5mm;max-width:38mm;}
+    .label-logo-text{font-size:9px;font-weight:800;letter-spacing:.3px;}
+    .label-product{font-size:11.5px;font-weight:800;text-align:center;line-height:1.12;word-break:break-word;}
+    .label-details{font-size:7px;line-height:1.25;}
+    /* Two real prints now (Excellerate, then Tsebo - Uni of Witwatersrand)
+       have shown right-side clipping on this Argox printer/label stock, and
+       the second one clipped SHORT values too (Batch No., Expires) - not
+       just a long-wrapped customer name. A too-long value getting sliced by
+       .label-page's overflow:hidden was a real bug and stays fixed below,
+       but a short value getting clipped can only mean the printer's own
+       printable area doesn't reach all the way to the physical right edge
+       (a "dead zone" a few mm wide, common on desktop thermal label
+       printers) - something no amount of driver/margin settings can fix
+       from Shane's side, since our virtual 58mm-wide page doesn't know
+       about it. The fix lives here instead: .label-page's right padding is
+       much wider than the left (5mm vs 2.5mm) so every right-aligned value -
+       long or short - sits well clear of that zone, not flush against it.
+       If a printed label ever shows clipping AGAIN after this, the right
+       padding needs to grow further, not the wrap logic below. */
+    .label-row{display:flex;align-items:flex-start;gap:2px;}
+    .label-row span{color:#333;flex:0 0 30%;}
+    .label-row b{font-weight:700;flex:1 1 auto;min-width:0;text-align:right;word-break:break-word;overflow-wrap:break-word;}
+    /* Fixed compliance text on every label, same on every print - see
+       LABEL_FIXED_TEXT near printProductionLabelsForOrder if the wording or
+       address ever needs to change. */
+    .label-notice{font-size:7.5px;font-weight:800;text-align:center;line-height:1.15;}
+    .label-address{font-size:6px;color:#333;text-align:center;line-height:1.15;}
+    /* PREP STOCK label (prepared stock handed to the next shift) - deliberately
+       looks nothing like an order label: no logo, no customer/batch/address
+       lines, just a heavy boxed PREP STOCK banner, the product name and the
+       date. The banner is a thick BORDER rather than a black fill so it never
+       depends on the browser's "print backgrounds" setting. */
+    /* 2026-11-08 (Shane): the label also says WHO made the stock and WHEN, and WHO uses it (the production day it is
+       for), so the next shift can see at a glance which stock is theirs. */
+    .label-page.prep-label{justify-content:space-between;text-align:center;}
+    .prep-label-banner{border:.8mm solid #000;font-size:14px;font-weight:900;letter-spacing:.5px;line-height:1;padding:.9mm 0 .7mm;text-align:center;}
+    .prep-label-product{font-size:15px;font-weight:800;line-height:1.08;word-break:break-word;}
+    .prep-label-product.long{font-size:12.5px;}
+    .prep-label-product.xlong{font-size:10.5px;}
+    .prep-label-qty{font-size:12px;font-weight:800;}
+    .prep-label-made{font-size:8px;line-height:1.3;text-align:left;}
+    .prep-label-made b{font-weight:800;}
+    .prep-label-use{border:.6mm solid #000;font-size:11.5px;font-weight:900;line-height:1.1;padding:.7mm .5mm;text-transform:uppercase;}
+    .prep-label-use small{display:block;font-size:7px;font-weight:700;text-transform:none;}
+  }
+
+  .conn-banner{
+    position:fixed;bottom:0;left:0;right:0;background:var(--crit);color:#fff;
+    text-align:center;padding:9px;font-size:14px;font-weight:600;z-index:200;
+  }
+  .conn-banner #conn-banner-detail{font-weight:400;opacity:.85;font-size:12.5px;}
+
+  /* ---------- loading indicator ----------
+     Full-screen dimming overlay with a big centered spinner, shown whenever a
+     button-triggered server call is in flight (assign, print, complete, save,
+     import, classify, delete, login, opening Admin, changing a date
+     picker...) - see beginApiLoading_/endApiLoading_ in the script.
+     Deliberately NOT shown for the silent background board poll. Two jobs,
+     on two different timers: (1) BLOCK every tap on the board underneath it -
+     added the instant a call starts (the .blocking class flips pointer-events
+     on immediately, no delay) so a slow response can never be mistaken for a
+     dead tap and get tapped again on a touch-screen; (2) the dim+spinner
+     become visible (.visible, opacity fade) only after a short delay, so a
+     call that comes back almost instantly doesn't cause a flash - the click
+     -blocking itself, unlike the visual, is never delayed. Present in the DOM
+     at all times (not display:none) so the fade can animate smoothly. */
+  #loading-indicator{
+    position:fixed;inset:0;z-index:360;
+    display:flex;align-items:center;justify-content:center;
+    background:rgba(20,26,20,0);
+    opacity:0;pointer-events:none;
+    transition:opacity .15s ease,background-color .15s ease;
+  }
+  #loading-indicator.blocking{pointer-events:auto;cursor:wait;}
+  #loading-indicator.visible{opacity:1;background:rgba(20,26,20,.4);}
+  #loading-indicator .loading-box{
+    display:flex;flex-direction:column;align-items:center;gap:16px;
+    background:rgba(20,26,20,.94);color:#fff;
+    padding:30px 40px;border-radius:18px;
+    font-size:19px;font-weight:700;letter-spacing:.3px;
+    box-shadow:0 12px 40px rgba(0,0,0,.4);
+    transform:scale(.92);transition:transform .15s ease;
+  }
+  #loading-indicator.visible .loading-box{transform:scale(1);}
+  #loading-indicator .spinner{
+    width:44px;height:44px;border-radius:50%;flex:none;
+    border:4px solid rgba(255,255,255,.3);border-top-color:#fff;
+    animation:df-spin .7s linear infinite;
+  }
+  @keyframes df-spin{ to{ transform:rotate(360deg); } }
+
+  /* ---------- site lock screen ---------- */
+  /* 27 Nov 2026 (Shane): Daily Fruit's sign-in is Daily Fruit again (pckprd.dailyfruit.co.za); Blendid signs in at its own
+     address, ops.blendid.co.za (html.site-blendid below). */
+  #lock-screen{
+    position:fixed;inset:0;background:var(--green-dark);z-index:300;
+    display:flex;align-items:center;justify-content:center;padding:20px;
+  }
+  #shift-select-screen{
+    position:fixed;inset:0;background:var(--green-dark);z-index:301;
+    display:flex;align-items:center;justify-content:center;padding:20px;
+  }
+  .lock-box{
+    background:#fff;border-radius:18px;padding:36px 30px;max-width:360px;width:100%;text-align:center;
+  }
+  .lock-badge{font-size:40px;margin-bottom:6px;}
+  .lock-box h1{font-size:21px;margin:0 0 6px;color:var(--green-dark);}
+  html.site-blendid #shift-select-screen .packer-tile{border-color:#d6d6d6;}
+  .lock-box p{color:var(--muted);font-size:14px;margin:0 0 20px;}
+  /* Blendid's own address (ops.blendid.co.za): black + champagne, like blendid.co.za */
+  .lock-brand-blendid{display:none;}
+  html.site-blendid #lock-screen, html.site-blendid #shift-select-screen{background:#000;}
+  html.site-blendid .lock-box{border-radius:4px;border-top:4px solid #c8b48f;}
+  html.site-blendid #lock-screen .lock-badge, html.site-blendid #lock-screen .lock-default-title{display:none;}
+  html.site-blendid .lock-brand-blendid{display:block;margin-bottom:14px;}
+  .lock-brand-blendid .wordmark{font-size:30px;font-weight:700;letter-spacing:8px;color:#000;padding-left:8px;}
+  .lock-brand-blendid .sub{font-size:12px;letter-spacing:4px;text-transform:uppercase;color:#a08e68;margin-top:4px;}
+  html.site-blendid #lock-screen .btn-confirm, html.site-blendid #shift-select-screen .btn-confirm{background:#000;letter-spacing:2px;text-transform:uppercase;border-radius:2px;}
+  html.site-blendid .lock-box h1{text-transform:uppercase;letter-spacing:2px;font-size:18px;}
+  .lock-box .field{text-align:left;margin-bottom:14px;}
+  .lock-box input{
+    width:100%;padding:14px;border:2px solid var(--line);border-radius:10px;font-size:17px;
+  }
+
+  /* ---------- topbar user / dashboard ---------- */
+  #topbar-user-label{cursor:default;white-space:nowrap;}
+  .dashboard-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;}
+  .stat-card{background:var(--card);border-radius:14px;border:2px solid var(--line);padding:16px;cursor:pointer;transition:border-color .12s,background .12s;}
+  .stat-card:hover{border-color:var(--green);}
+  .stat-card.selected{border-color:var(--green-dark);background:var(--ok-bg);}
+  .stat-card .stat-value{font-size:30px;font-weight:800;color:var(--green-dark);}
+  .stat-card.crit .stat-value{color:var(--crit);}
+  .stat-card.warn .stat-value{color:var(--warn);}
+  .stat-card .stat-label{font-size:13px;color:var(--muted);font-weight:600;margin-top:4px;}
+  .stat-card .stat-sub{font-size:12px;color:var(--muted);margin-top:6px;}
+  #dash-detail-hint{font-size:13px;color:var(--muted);font-weight:600;padding:2px 2px 14px;}
+  .dash-flag-row{
+    display:flex;justify-content:space-between;align-items:center;gap:10px;
+    background:var(--card);border:2px solid var(--crit);border-radius:12px;padding:12px 16px;margin-bottom:10px;
+  }
+  .dash-flag-row .flag-dept{
+    font-size:11px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:10px;
+    background:var(--crit-bg);color:var(--crit);
+  }
+  .dash-packer-row{
+    display:flex;justify-content:space-between;padding:10px 14px;background:var(--card);
+    border-radius:10px;border:2px solid var(--line);margin-bottom:8px;font-weight:600;
+  }
+  #dashboard-view{padding:18px;max-width:1400px;margin:0 auto;}
+  .user-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;}
+  .user-row input,.user-row select{border:2px solid var(--line);border-radius:8px;padding:9px 10px;font-size:14px;}
+  .user-name-input{flex:1;min-width:140px;font-weight:700;}
+  .user-pin-input{width:90px;}
+  .user-role-select{min-width:170px;}
+  .user-row-actions{display:flex;align-items:center;gap:10px;margin-left:auto;}
+  /* Below ~520px, Name/PIN/Role/toggle/delete can't fit on one line without
+     squeezing or scrolling the page sideways - stack each field on its own
+     full-width row instead, with the toggle+delete pair together at the end.
+     (Widths above are plain classes, not inline styles, specifically so this
+     can override them - an inline style attribute would always win instead.) */
+  @media (max-width:520px){
+    .user-row{flex-direction:column;align-items:stretch;}
+    .user-name-input,.user-pin-input,.user-role-select{width:100%;min-width:0;}
+    .user-row-actions{margin-left:0;justify-content:space-between;width:100%;}
+  }
+  /* own site: always Blendid */
+  .lock-pw-link{display:block;}
+  #topbar .title{letter-spacing:3px;}
+</style>
+</head>
+<body class="biz-blendid">
+
+<div id="lock-screen" class="hidden">
+  <div class="lock-box">
+    <div class="lock-brand-blendid"><div class="wordmark">BLENDID</div><div class="sub">Operations</div></div>
+    <p id="login-intro">Sign in with your name and password.</p>
+    <div id="login-fields">
+      <div class="field"><label>Name</label><input type="text" id="login-name" placeholder="Your name" autocomplete="username" autocapitalize="words"></div>
+      <div class="field"><label>Password</label><input type="password" id="login-pin" placeholder="Password" autocomplete="current-password"></div>
+    </div>
+    <div id="pw-set-box" class="hidden">
+      <div class="field"><label>New password</label><input type="password" id="pw-new" autocomplete="new-password" placeholder="At least 8 letters and numbers"></div>
+      <div class="field"><label>New password again</label><input type="password" id="pw-new2" autocomplete="new-password"></div>
+      <p class="prep-meta" style="margin:-4px 0 12px;text-align:left;">At least 8 characters, letters and at least one number, not your name. Only you know it - an Admin can reset it.</p>
+    </div>
+    <div class="result-box error hidden" id="login-error"></div>
+    <button class="btn-confirm" id="login-btn" style="width:100%;padding:15px;font-size:17px;">Sign in</button>
+    <p class="lock-pw-link" style="margin:14px 0 0;"><a href="#" id="pw-change-link">Change my password</a></p>
+  </div>
+</div>
+
+<div id="shift-select-screen" class="hidden">
+  <div class="lock-box" style="max-width:480px;">
+    <h1>Which shift are you on?</h1>
+    <p>Batches you log are booked to this shift.</p>
+    <div class="tile-grid" id="shift-select-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));margin:0 auto;"></div>
+  </div>
+</div>
+
+<div id="topbar" class="hidden">
+  <div><div class="title">BLENDID — Manufacturing</div></div>
+  <div class="right">
+    <span class="pill-btn" id="topbar-user-label"></span>
+    <button class="icon-btn" id="logout-btn" title="Sign out">⎋</button>
+    <button class="icon-btn hidden" id="admin-gear-btn" title="Admin">⚙</button>
+  </div>
+</div>
+
+<div id="mfg-view" class="hidden">
+  <div style="display:flex;gap:8px;margin-bottom:14px;" id="mfg-tabs">
+    <button class="btn-primary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
+    <button class="btn-secondary" data-mfg-tab="cost" style="text-transform:none;letter-spacing:normal;">Recipes &amp; costing</button>
+  </div>
+  <div id="mfg-cost" class="hidden">
+    <div class="section-heading">Recipes <span class="count" id="cost-count"></span>
+      <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-primary" id="cost-new-btn" style="text-transform:none;letter-spacing:normal;">+ New recipe</button>
+        <button class="btn-secondary" id="cost-ing-btn" style="text-transform:none;letter-spacing:normal;">Ingredients</button>
+        <button class="btn-secondary" id="cost-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
+      </span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <input type="text" id="cost-search" placeholder="Find a recipe, ingredient or product…" style="flex:1;min-width:220px;padding:8px;border:2px solid var(--line);border-radius:8px;">
+      <select id="cost-list" style="padding:8px;border:2px solid var(--line);border-radius:8px;"></select>
+      <label class="prep-meta" style="display:flex;align-items:center;gap:4px;"><input type="checkbox" id="cost-sold"> Sold in Sage only</label>
+    </div>
+    <div id="cost-body"></div>
+  </div>
+  <div id="mfg-prod">
+  <div class="section-heading">Production plan
+    <span style="margin-left:auto;display:flex;gap:8px;">
+      <button class="btn-primary" id="mfg-log-btn" style="text-transform:none;letter-spacing:normal;">+ Log a batch</button>
+      <button class="btn-secondary" id="mfg-count-btn" style="text-transform:none;letter-spacing:normal;">📋 Stock-take</button>
+      <button class="btn-secondary" id="mfg-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
+    </span>
+  </div>
+  <div class="prep-stats" id="mfg-stats"></div>
+  <div class="section-heading" style="margin-top:18px;">What to make, per shift <span class="count" id="mfg-sched-count"></span></div>
+  <div id="mfg-schedule"></div>
+  <div class="section-heading" style="margin-top:22px;">Stock per product</div>
+  <div id="mfg-planner"></div>
+  <div class="section-heading" style="margin-top:22px;">Bulk fruit
+    <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;" id="mfg-bulk-btns">
+      <button class="btn-primary" id="mfg-receive-btn" style="text-transform:none;letter-spacing:normal;">+ Receive bulk</button>
+      <button class="btn-secondary" id="mfg-bulkcount-btn" style="text-transform:none;letter-spacing:normal;">📋 Freezer room count</button>
+      <button class="btn-secondary" id="mfg-usage-btn" style="text-transform:none;letter-spacing:normal;">Usage per year</button>
+    </span>
+  </div>
+  <div id="mfg-bulk"></div>
+  <div class="section-heading" style="margin-top:22px;">Recent batches</div>
+  <div id="mfg-batches"></div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="prep-info-modal">
+  <div class="modal-box" style="max-width:600px;">
+    <h2 id="prep-info-title"></h2>
+    <div class="modal-sub" id="prep-info-sub"></div>
+    <div id="prep-info-body"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="prep-info-close-btn" style="flex:1;">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading-indicator" aria-hidden="true"><div class="loading-box"><span class="spinner"></span><span id="loading-indicator-text">Working…</span></div></div>
+
+<script>
+/* ===================== BLENDID OPERATIONS - own site (28 Nov 2026, Shane: "separate Blendid completely") =====================
+   Talks ONLY to the Blendid Manufacturing app (BlendidMfgPrivate). Own logins with passwords (Auth.gs): sign in -> token,
+   every call sends userName + token. Nothing here talks to the Daily Fruit Packing app. */
+const APP_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbyDFFw35FR4NXG_FSCeSrqFQDK8Y3fWTglsXqTTSmszSNJA5VM3k-c7u3H5niQxrJWH/exec' };
+const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
+let userName = sessionStorage.getItem('bl_user_name') || '';
+let userToken = sessionStorage.getItem('bl_user_token') || '';
+let userRole = sessionStorage.getItem('bl_user_role') || '';
+let userShift = sessionStorage.getItem('bl_user_shift') || '';
+const isBlendid_ = () => !!userToken;
+const boardView = 'mfg';
+
+function fetchWithTimeout_(url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 30000);
+  return fetch(url, Object.assign({}, options, { signal: controller.signal })).finally(() => clearTimeout(timer));
+}
+function isTransientFetchError_(err) {
+  return !!err && (err.name === 'AbortError' || err instanceof TypeError || err instanceof SyntaxError);
+}
+// GETs (reads) retry twice on a dropped connection / Google hiccup; saves never retry (a timed-out save may have gone through).
+function fetchJsonWithRetry_(url, options, timeoutMs, attempt, noRetry) {
+  attempt = attempt || 1;
+  return fetchWithTimeout_(url, options, timeoutMs).then(r => r.json()).catch(err => {
+    if (!noRetry && attempt < 3 && isTransientFetchError_(err)) return new Promise(res => setTimeout(res, 1000)).then(() => fetchJsonWithRetry_(url, options, timeoutMs, attempt + 1));
+    if (isTransientFetchError_(err)) throw new Error(noRetry ? 'No answer from the server - it may still have saved. Check before trying again.' : 'Could not reach the server - check the connection and try again.');
+    throw err;
+  });
+}
+let apiCallsInFlight = 0, loadingShowTimer = null;
+function beginApiLoading_(label) {
+  apiCallsInFlight++;
+  document.getElementById('loading-indicator-text').textContent = label || 'Working…';
+  if (apiCallsInFlight === 1) {
+    const el = document.getElementById('loading-indicator');
+    el.classList.add('blocking');
+    if (!loadingShowTimer) loadingShowTimer = setTimeout(() => { loadingShowTimer = null; if (apiCallsInFlight > 0) el.classList.add('visible'); }, 150);
+  }
+}
+function endApiLoading_() {
+  apiCallsInFlight = Math.max(0, apiCallsInFlight - 1);
+  if (apiCallsInFlight === 0) {
+    if (loadingShowTimer) { clearTimeout(loadingShowTimer); loadingShowTimer = null; }
+    document.getElementById('loading-indicator').classList.remove('visible', 'blocking');
+  }
+}
+function handleApiResponse_(res) {
+  if (res && res.ok) return res.data;
+  const msg = (res && res.error) || 'Something went wrong.';
+  if (SIGNED_OUT_ERRORS.indexOf(msg) !== -1 || /switched off/.test(msg)) signOut(msg);
+  throw new Error(msg);
+}
+function apiGet(action, params, opts) {
+  opts = opts || {};
+  const q = new URLSearchParams(Object.assign({ action: action, userName: userName, token: userToken, userShift: userShift }, params || {}));
+  if (!opts.silent) beginApiLoading_(opts.loadingLabel);
+  return fetchJsonWithRetry_(APP_CONFIG.API_URL + '?' + q.toString(), { method: 'GET' }, opts.timeoutMs)
+    .finally(() => { if (!opts.silent) endApiLoading_(); }).then(handleApiResponse_);
+}
+function apiPost(action, payload, opts) {
+  opts = opts || {};
+  if (!opts.silent) beginApiLoading_(opts.loadingLabel);
+  return fetchJsonWithRetry_(APP_CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ action: action, userName: userName, token: userToken, userShift: userShift }, payload || {})) }, opts.timeoutMs || 60000, 1, true)
+    .finally(() => { if (!opts.silent) endApiLoading_(); }).then(handleApiResponse_);
+}
+function postNoLogin_(payload) {
+  return fetchJsonWithRetry_(APP_CONFIG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) }, 60000, 1, true);
+}
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function setBoardView() { alert('Blendid orders are still printed from the Packing app - they move to this site next.'); }
+
+/* ---------------- sign-in ---------------- */
+let pwChangeWanted = false, pwSet = null;
+function showLoginError_(msg) {
+  const el = document.getElementById('login-error');
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+function submitLogin() {
+  if (pwSet) { savePassword_(); return; }
+  const name = document.getElementById('login-name').value.trim();
+  const pw = document.getElementById('login-pin').value;
+  if (!name || !pw) return;
+  showLoginError_('');
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true;
+  beginApiLoading_('Signing in…');
+  postNoLogin_({ action: 'blendidSignIn', userName: name, password: pw }).finally(endApiLoading_).then(res => {
+    btn.disabled = false;
+    if (!res.ok) { showLoginError_(res.error); return; }
+    if (res.data.mustChange || pwChangeWanted) { showSetPassword_(res.data.name, pw, !res.data.mustChange); return; }
+    startSession_(res.data);
+  }).catch(err => { btn.disabled = false; showLoginError_(err.message); });
+}
+function showSetPassword_(name, current, isChange) {
+  pwSet = { name: name, current: current };
+  pwChangeWanted = false;
+  document.getElementById('login-fields').classList.add('hidden');
+  document.getElementById('pw-set-box').classList.remove('hidden');
+  document.getElementById('login-intro').textContent = isChange ? 'Choose your new password, ' + name + '.' : 'Welcome ' + name + ' - choose your own password. You sign in with it from now on.';
+  document.getElementById('login-btn').textContent = 'Save password and sign in';
+  showLoginError_('');
+  setTimeout(() => document.getElementById('pw-new').focus(), 50);
+}
+function resetLoginBox_() {
+  pwSet = null;
+  document.getElementById('login-fields').classList.remove('hidden');
+  document.getElementById('pw-set-box').classList.add('hidden');
+  document.getElementById('pw-new').value = ''; document.getElementById('pw-new2').value = '';
+  document.getElementById('login-btn').textContent = 'Sign in';
+  document.getElementById('login-intro').textContent = 'Sign in with your name and password.';
+}
+function savePassword_() {
+  const a = document.getElementById('pw-new').value, b = document.getElementById('pw-new2').value;
+  if (!a) return;
+  if (a !== b) { showLoginError_('The two passwords are not the same.'); return; }
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true;
+  beginApiLoading_('Saving password…');
+  postNoLogin_({ action: 'blendidSetPassword', userName: pwSet.name, password: pwSet.current, newPassword: a }).finally(endApiLoading_).then(res => {
+    btn.disabled = false;
+    if (!res.ok) { showLoginError_(res.error); return; }
+    resetLoginBox_();
+    startSession_(res.data);
+  }).catch(err => { btn.disabled = false; showLoginError_(err.message); });
+}
+function startSession_(d) {
+  userName = d.name; userToken = d.token; userRole = d.role;
+  sessionStorage.setItem('bl_user_name', userName);
+  sessionStorage.setItem('bl_user_token', userToken);
+  sessionStorage.setItem('bl_user_role', userRole);
+  document.getElementById('login-pin').value = '';
+  document.getElementById('lock-screen').classList.add('hidden');
+  const shifts = d.shiftNames || [];
+  if (!shifts.length) { selectLoginShift(''); return; }
+  document.getElementById('shift-select-grid').innerHTML = shifts.map(s => `<button class="packer-tile" data-shift="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('') +
+    (userRole !== 'Factory Floor' ? `<button class="packer-tile" data-shift="">No shift (manager)</button>` : '');
+  document.querySelectorAll('#shift-select-grid [data-shift]').forEach(b => b.onclick = () => selectLoginShift(b.getAttribute('data-shift')));
+  document.getElementById('shift-select-screen').classList.remove('hidden');
+}
+function selectLoginShift(shift) {
+  userShift = shift || '';
+  sessionStorage.setItem('bl_user_shift', userShift);
+  document.getElementById('shift-select-screen').classList.add('hidden');
+  showApp_();
+}
+function showApp_() {
+  document.getElementById('topbar').classList.remove('hidden');
+  document.getElementById('mfg-view').classList.remove('hidden');
+  document.getElementById('topbar-user-label').textContent = userName + ' (' + userRole + (userShift ? ' · ' + userShift : '') + ')';
+  document.getElementById('admin-gear-btn').classList.toggle('hidden', userRole !== 'Admin');
+  setMfgTab_(mfgTab);
+}
+function signOut(message) {
+  userName = userToken = userRole = userShift = '';
+  ['bl_user_name', 'bl_user_token', 'bl_user_role', 'bl_user_shift'].forEach(k => sessionStorage.removeItem(k));
+  mfgData = null; costData = null;
+  document.getElementById('topbar').classList.add('hidden');
+  document.getElementById('mfg-view').classList.add('hidden');
+  document.getElementById('shift-select-screen').classList.add('hidden');
+  mfgCloseModal_();
+  resetLoginBox_();
+  pwChangeWanted = false;
+  showLoginError_(message || '');
+  document.getElementById('login-name').value = '';
+  document.getElementById('login-pin').value = '';
+  document.getElementById('lock-screen').classList.remove('hidden');
+  setTimeout(() => document.getElementById('login-name').focus(), 50);
+}
+
+/* ---------------- Admin: Blendid's logins and shifts ---------------- */
+function openAdmin_() {
+  apiGet('getBlendidAdmin', {}, { loadingLabel: 'Loading logins…' }).then(renderAdmin_).catch(err => alert(err.message));
+}
+function renderAdmin_(d) {
+  const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
+  const roleSel = (cls, v) => `<select class="${cls}" style="${inp}">${d.roles.map(r => `<option ${r === v ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}</select>`;
+  mfgModal_('Admin - Blendid logins', 'Only Blendid. Nobody can see a password: a new login (or a reset) gets a temporary one, and the person chooses their own at their next sign-in.',
+    `<table class="prep-table"><tr><th>Name</th><th>Role</th><th>On</th><th></th></tr>
+    ${d.users.map(u => `<tr data-adm-user="${escapeHtml(u.name)}"><td><input class="adm-name" value="${escapeHtml(u.name)}" style="width:100%;${inp}">${u.mustChange ? '<br><span class="prep-meta">has a temporary password</span>' : ''}</td>
+      <td>${roleSel('adm-role', u.role)}</td><td><input type="checkbox" class="adm-active" ${u.active ? 'checked' : ''}></td>
+      <td style="white-space:nowrap;"><button class="btn-secondary adm-save" style="padding:4px 10px;font-size:13px;">Save</button>
+        <button class="btn-secondary adm-reset" style="padding:4px 10px;font-size:13px;">Reset password</button>
+        <button class="btn-secondary adm-del" style="padding:4px 10px;font-size:13px;color:var(--crit);">✕</button></td></tr>`).join('')}</table>
+    <h3 style="margin:14px 0 4px;font-size:15px;">Add a login</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+      <label class="prep-meta">Name<br><input id="adm-new-name" style="${inp}"></label>
+      <label class="prep-meta">Role<br>${roleSel('adm-new-role', 'Factory Floor')}</label>
+      <label class="prep-meta">Temporary password (6+)<br><input id="adm-new-pw" style="${inp}"></label>
+      <button class="btn-primary" id="adm-add">Add</button>
+    </div>
+    <h3 style="margin:18px 0 4px;font-size:15px;">Shifts (picked after signing in)</h3>
+    <table class="prep-table">${d.shifts.map(s => `<tr><td>${escapeHtml(s.name)}</td><td><label class="prep-meta"><input type="checkbox" data-adm-shift="${escapeHtml(s.name)}" ${s.active ? 'checked' : ''}> in use</label></td></tr>`).join('')}</table>
+    <div style="display:flex;gap:8px;margin-top:6px;"><input id="adm-new-shift" placeholder="New shift, e.g. Blendid Saturday" style="flex:1;${inp}"><button class="btn-secondary" id="adm-add-shift">Add shift</button></div>`, true);
+  const after = p => p.then(renderAdmin_).catch(err => alert(err.message));
+  document.querySelectorAll('[data-adm-user]').forEach(tr => {
+    const orig = tr.getAttribute('data-adm-user');
+    const vals = () => ({ originalName: orig, name: tr.querySelector('.adm-name').value.trim(), role: tr.querySelector('.adm-role').value, active: tr.querySelector('.adm-active').checked });
+    tr.querySelector('.adm-save').onclick = () => after(apiPost('blendidSaveUser', vals(), { loadingLabel: 'Saving…' }));
+    tr.querySelector('.adm-reset').onclick = () => {
+      const pw = prompt('Temporary password for ' + orig + ' (6+ characters). Tell them; they choose their own at the next sign-in.');
+      if (pw === null) return;
+      after(apiPost('blendidSaveUser', Object.assign(vals(), { tempPassword: pw }), { loadingLabel: 'Saving…' }));
+    };
+    tr.querySelector('.adm-del').onclick = () => { if (confirm('Delete the login ' + orig + '?')) after(apiPost('blendidDeleteUser', { name: orig }, { loadingLabel: 'Deleting…' })); };
+  });
+  document.getElementById('adm-add').onclick = () => after(apiPost('blendidSaveUser', { name: document.getElementById('adm-new-name').value.trim(), role: document.querySelector('.adm-new-role').value, active: true, tempPassword: document.getElementById('adm-new-pw').value }, { loadingLabel: 'Adding…' }));
+  document.querySelectorAll('[data-adm-shift]').forEach(cb => cb.onchange = () => after(apiPost('blendidSaveShift', { name: cb.getAttribute('data-adm-shift'), active: cb.checked }, { loadingLabel: 'Saving…' })));
+  document.getElementById('adm-add-shift').onclick = () => after(apiPost('blendidSaveShift', { name: document.getElementById('adm-new-shift').value.trim(), active: true }, { loadingLabel: 'Adding…' }));
+}
+
+/* ===================== BLENDID MANUFACTURING + PICKING (27 Nov 2026) ===================== */
+let mfgData = null, mfgFilter = '', mfgLoading = false;
+const mfgCanManage_ = () => userRole === 'Production Manager' || userRole === 'Admin';
+// Best-before dates are often a year away - always with the year (fmtDateLong has none).
+const mfgDate_ = iso => { if (!iso) return ''; const d = new Date(String(iso).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? String(iso) : d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }); };
+const mfgQty_ = n => (Math.round(Number(n || 0) * 100) / 100).toLocaleString();
+function mfgModal_(title, sub, html, wide) {
+  document.querySelector('#prep-info-modal .modal-box').style.maxWidth = wide ? '920px' : '600px';
+  document.getElementById('prep-info-title').textContent = title;
+  document.getElementById('prep-info-sub').textContent = sub || '';
+  document.getElementById('prep-info-body').innerHTML = html;
+  document.getElementById('prep-info-modal').classList.remove('hidden');
+}
+function mfgCloseModal_() { document.getElementById('prep-info-modal').classList.add('hidden'); }
+function loadMfg_(manual) {
+  if (mfgTab === 'cost') { loadCost_(manual); return; }
+  if (!isBlendid_() || mfgLoading) return;
+  mfgLoading = true;
+  if (!mfgData) document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Loading stock…</p>';
+  apiGet('getBlendidManufacturing', {}, manual || !mfgData ? { loadingLabel: 'Loading stock…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+    .then(d => { mfgData = d; renderMfg_(); })
+    .catch(err => { document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Could not load stock: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { mfgLoading = false; });
+}
+function renderMfg_() {
+  if (!mfgData) return;
+  const list = mfgData.products || [];
+  const toMake = list.filter(p => p.suggest > 0), short = list.filter(p => p.short), low = list.filter(p => p.cover !== null && p.cover < 3);
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${mfgFilter === key ? 'selected' : ''}" data-mfg-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  document.getElementById('mfg-stats').innerHTML =
+    tile('make', toMake.length, 'Products to make', 'Below their minimum after the orders waiting. Tap to list only these.', toMake.length ? 'warn' : '') +
+    tile('short', short.length, 'Short for orders', 'Not enough stock for the orders waiting to be packed. Tap to list them.', short.length ? 'crit' : '') +
+    tile('low', low.length, 'Under 3 days of stock', 'Will run out within 3 days of normal sales. Tap to list them.', low.length ? 'warn' : '') +
+    tile('pick', mfgData.unpicked, 'Orders to pack', 'Slips not printed yet. Tap to go to them.', '');
+  const shown = mfgFilter === 'make' ? toMake : mfgFilter === 'short' ? short : mfgFilter === 'low' ? low : list;
+  const coverTxt = p => p.cover === null ? '<span class="prep-meta">no sales</span>' : `<span style="${p.cover < 3 ? 'color:var(--crit);font-weight:800;' : p.cover < 7 ? 'color:var(--warn);font-weight:800;' : ''}">${mfgQty_(p.cover)} d</span>`;
+  document.getElementById('mfg-planner').innerHTML = !shown.length ? '<p class="prep-meta">Nothing here.</p>' :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">Days of stock</th><th class="num">In stock</th><th class="num">Orders waiting</th><th class="num">Minimum</th><th class="num">Run size</th><th class="num">Make</th><th class="num">Made today</th><th></th></tr>
+    ${shown.map(p => `<tr data-mfg-product="${escapeHtml(p.key)}" style="cursor:pointer;">
+      <td><strong>${escapeHtml(p.product)}</strong>${p.batches.length ? `<br><span class="prep-meta">next best-before ${escapeHtml(mfgDate_(p.batches[0].bestBefore))}</span>` : ''}${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record - count it</span>` : ''}</td>
+      <td class="num">${coverTxt(p)}</td>
+      <td class="num">${mfgQty_(p.inStock)}</td>
+      <td class="num" ${p.short ? 'style="color:var(--crit);font-weight:800;"' : ''}>${mfgQty_(p.needed)}</td>
+      <td class="num">${mfgQty_(p.minStock)} <span class="prep-meta">${p.minSource === 'set' ? 'set' : 'auto'}</span></td>
+      <td class="num">${p.runSize ? mfgQty_(p.runSize) : '<span class="prep-meta">-</span>'}</td>
+      <td class="num" style="font-weight:800;${p.suggest > 0 ? 'color:var(--crit);' : ''}">${p.suggest > 0 ? mfgQty_(p.suggest) + (p.runs ? `<br><span class="prep-meta">${p.runs} run${p.runs === 1 ? '' : 's'}</span>` : '') : '-'}</td>
+      <td class="num">${p.madeToday ? mfgQty_(p.madeToday) : '-'}</td>
+      <td class="num">${p.suggest > 0 ? `<button class="btn-secondary" data-mfg-make="${escapeHtml(p.key)}" style="padding:4px 10px;font-size:13px;white-space:nowrap;">+ Log</button>` : ''}</td></tr>`).join('')}
+    </table></div><p class="prep-meta">Sorted by what runs out first. Days of stock = (in stock − orders waiting) ÷ average daily sales. Make = orders waiting + minimum − in stock, rounded up to whole runs. Minimum = ${mfgDemandText_()}; "set" = a manager's override. Tap a product for its batches, orders and settings${mfgCanManage_() ? ' (minimum, run size, shelf life)' : ''}.
+    </p>`;
+  // 27 Nov 2026: stock record status (server: first stock-take starts it; orders come off stock on their delivery day).
+  document.getElementById('mfg-planner').insertAdjacentHTML('afterbegin', mfgData.stockStartDay
+    ? `<p class="prep-meta">Stock record started at the stock-take on ${escapeHtml(mfgDate_(mfgData.stockStartDay))}. Every order comes off stock on its delivery day (earliest best-before first), printed or not. Log every batch you make.</p>`
+    : `<p class="prep-meta" style="color:var(--crit);font-weight:700;">No stock-take yet - the stock figures are not real. Count the freezer after the day's trucks have left and enter it with 📋 Stock-take; from the next day orders come off stock on their delivery day.</p>`);
+  const ns = mfgData.notStock || [];
+  if (ns.length) document.getElementById('mfg-planner').insertAdjacentHTML('beforeend', `<p class="prep-meta">Not stock items (left out): ${ns.map(n => mfgCanManage_() ? `<a href="#" data-mfg-restock="${escapeHtml(n)}">${escapeHtml(n)}</a>` : escapeHtml(n)).join(', ')}${mfgCanManage_() ? ' - tap one to make it a stock item again.' : ''}</p>`);
+  const rb = mfgData.recentBatches || [];
+  document.getElementById('mfg-batches').innerHTML = !rb.length ? '<p class="prep-meta">No batches logged yet.</p>' :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Batch</th><th>Product</th><th class="num">Made</th><th class="num">Left</th><th>Best before</th><th>Made</th></tr>
+    ${rb.map(b => `<tr data-mfg-batch="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td><strong>${escapeHtml(b.batchNo)}</strong></td><td>${escapeHtml(b.product)}</td><td class="num">${mfgQty_(b.qty)}</td><td class="num">${mfgQty_(b.remaining)}</td><td>${escapeHtml(mfgDate_(b.bestBefore))}</td><td>${b.madeAt ? fmtTime(b.madeAt) : ''}${b.madeBy ? ' · ' + escapeHtml(b.madeBy) : ''}</td></tr>`).join('')}
+    </table></div><p class="prep-meta">Tap a batch to see which customers it went to.</p>`;
+  document.querySelectorAll('[data-mfg-filter]').forEach(el => el.onclick = () => {
+    const k = el.getAttribute('data-mfg-filter');
+    if (k === 'pick') { setBoardView('packing'); return; }
+    mfgFilter = mfgFilter === k ? '' : k; renderMfg_();
+  });
+  document.querySelectorAll('[data-mfg-make]').forEach(btn => btn.onclick = (e) => {
+    e.stopPropagation();
+    const p = list.find(x => x.key === btn.getAttribute('data-mfg-make'));
+    if (p) openMfgLogBatch_(p.product, p.suggest);
+  });
+  document.querySelectorAll('[data-mfg-product]').forEach(el => el.onclick = () => openMfgProduct_(el.getAttribute('data-mfg-product')));
+  document.querySelectorAll('[data-mfg-restock]').forEach(a => a.onclick = (e) => {
+    e.preventDefault();
+    apiPost('blendidSaveProduct', { product: a.getAttribute('data-mfg-restock'), active: true }, { loadingLabel: 'Saving…' })
+      .then(d => { mfgData = d; renderMfg_(); }).catch(err => alert(err.message));
+  });
+  const rd = document.getElementById('mfg-refresh-demand');
+  if (rd) rd.onclick = (e) => {
+    e.preventDefault();
+    apiPost('blendidRefreshDemand', {}, { loadingLabel: 'Reading Blendid sales from Sage…', timeoutMs: 90000 })
+      .then(() => loadMfg_(true)).catch(err => alert(err.message)); // the Sage read is in Packing; the plan comes from the Blendid app
+  };
+  document.querySelectorAll('[data-mfg-batch]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-mfg-batch')));
+  renderMfgSchedule_();
+  renderMfgBulk_();
+}
+// 28 Nov 2026: BULK FRUIT (server: Bulk.gs). Farm lots -> off-site cold store (pallets) -> freezer room (kg) -> packed into
+// the Frozen products (oldest lot first, + packing loss %). Receive / move / counts = managers.
+const mfgKg_ = n => mfgQty_(Math.round(Number(n || 0) * 10) / 10) + ' kg';
+function renderMfgBulk_() {
+  const el = document.getElementById('mfg-bulk');
+  const B = mfgData.bulk || { fruits: [], lots: [] };
+  const can = mfgCanManage_();
+  ['mfg-receive-btn', 'mfg-bulkcount-btn'].forEach(id => document.getElementById(id).classList.toggle('hidden', !can));
+  if (B.error) { el.innerHTML = '<p class="prep-meta">Bulk fruit could not load: ' + escapeHtml(B.error) + '</p>'; return; }
+  const fr = B.fruits || [];
+  const statusTxt = f => f.status === 'buy' ? `<span style="color:var(--crit);font-weight:800;">Not enough bulk - short ${mfgKg_(f.buyKg)}</span>`
+    : f.status === 'move' ? `<span style="color:var(--warn);font-weight:800;">Move ${mfgKg_(f.moveKg)} from the cold store</span>`
+    : f.status === 'low' ? `<span style="color:var(--warn);font-weight:800;">Under 4 weeks left</span>` : '';
+  let html = !B.started ? `<p class="prep-meta">No bulk received yet. ${can ? 'Tap <strong>+ Receive bulk</strong> for each lot in the cold store and the freezer room now (use the date it came in), then' : 'Once a manager has entered the bulk lots,'} every batch of a Frozen product takes its fruit from the freezer room, oldest lot first.</p>` : '';
+  if (fr.length) html += `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Fruit</th><th class="num">Cold store</th><th class="num">Freezer room</th><th class="num">Plan needs</th><th class="num">Weeks left</th><th></th></tr>
+    ${fr.map(f => `<tr data-mfg-fruit="${escapeHtml(f.key)}" style="cursor:pointer;">
+      <td><strong>${escapeHtml(f.fruit)}</strong>${f.lots ? `<br><span class="prep-meta">${f.lots} lot${f.lots === 1 ? '' : 's'}</span>` : ''}</td>
+      <td class="num">${f.coldPallets ? `${mfgQty_(f.coldPallets)} pallet${f.coldPallets === 1 ? '' : 's'}<br><span class="prep-meta">${mfgKg_(f.coldKg)}</span>` : '-'}</td>
+      <td class="num">${mfgKg_(f.freezerNet)}${f.shortKg ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgKg_(f.shortKg)} packed with no bulk on record - count it</span>` : ''}</td>
+      <td class="num">${Math.max(f.planKg, f.weekKg) ? mfgKg_(Math.max(f.planKg, f.weekKg)) : '-'}</td>
+      <td class="num">${f.weeksLeft === null ? '<span class="prep-meta">no sales</span>' : mfgQty_(f.weeksLeft)}</td>
+      <td>${statusTxt(f)}</td></tr>`).join('')}</table></div>`;
+  const pd = B.pallets || {};
+  html += `<p class="prep-meta">Plan needs = the bigger of "make now" and this week's shifts, in kg of fruit incl. ${mfgQty_(B.lossPct)}% packing loss${can ? ' (<a href="#" id="mfg-loss-edit">change</a>)' : ''}. Weeks left = cold store + freezer room ÷ the sales pace. ${B.started ? `Cold store: <strong>${mfgQty_(pd.now || 0)} pallets</strong> now; ${mfgQty_(pd.thisMonth || 0)} pallet-days this month, ${mfgQty_(pd.lastMonth || 0)} last month (to check the cold store's bill).` : ''} Tap a fruit for its lots${can ? ' and to move pallets' : ''}.</p>`;
+  el.innerHTML = html;
+  el.querySelectorAll('[data-mfg-fruit]').forEach(r => r.onclick = () => openMfgFruit_(r.getAttribute('data-mfg-fruit')));
+  const le = document.getElementById('mfg-loss-edit');
+  if (le) le.onclick = (e) => {
+    e.preventDefault();
+    const v = prompt('Packing loss in % (fruit lost when repacking). Empty = 2.', String(B.lossPct));
+    if (v === null) return;
+    apiPost('blendidBulkSaveLoss', { lossPct: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadMfg_(true)).catch(err => alert(err.message));
+  };
+}
+function mfgKnownFruits_() {
+  const B = (mfgData && mfgData.bulk) || {};
+  const set = new Set();
+  (B.fruits || []).forEach(f => set.add(f.fruit));
+  (mfgData.products || []).forEach(p => { if (p.fruit) set.add(p.fruit); });
+  return [...set].sort();
+}
+function openMfgReceive_() {
+  const today = (mfgData && mfgData.today) || new Date().toISOString().slice(0, 10);
+  const farms = [...new Set(((mfgData.bulk || {}).recentLots || []).map(l => l.farm).filter(Boolean))].sort();
+  mfgModal_('Receive bulk fruit', 'One lot = one delivery of one fruit from one farm. It gets a lot number - write it on the pallets.',
+    `<datalist id="mfg-fruit-list">${mfgKnownFruits_().map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+    <datalist id="mfg-farm-list">${farms.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+    <div class="field"><label>Farm</label><input type="text" id="mfg-rc-farm" list="mfg-farm-list"></div>
+    <div class="field"><label>Fruit (as in the product names, e.g. Strawberries)</label><input type="text" id="mfg-rc-fruit" list="mfg-fruit-list"></div>
+    <div class="field"><label>Farm's lot / batch reference (optional)</label><input type="text" id="mfg-rc-ref"></div>
+    <div style="display:flex;gap:10px;"><div class="field" style="flex:1;"><label>Kg</label><input type="number" id="mfg-rc-kg" min="0" step="any" inputmode="decimal"></div>
+    <div class="field" style="flex:1;"><label>Pallets</label><input type="number" id="mfg-rc-pal" min="0" step="1" inputmode="numeric"></div></div>
+    <div class="field"><label>Received on</label><input type="date" id="mfg-rc-date" value="${escapeHtml(today)}" max="${escapeHtml(today)}"></div>
+    <div class="field"><label>Goes into</label><select id="mfg-rc-where"><option value="cold">The cold store (off-site)</option><option value="freezer">Straight into the freezer room</option></select></div>
+    <div class="field"><label>Notes (optional)</label><input type="text" id="mfg-rc-notes"></div>
+    <button class="btn-primary" id="mfg-rc-save" style="width:100%;">Save lot</button>`);
+  document.getElementById('mfg-rc-save').onclick = () => {
+    const btn = document.getElementById('mfg-rc-save'); btn.disabled = true;
+    const v = id => document.getElementById(id).value.trim();
+    apiPost('blendidBulkReceive', { farm: v('mfg-rc-farm'), fruit: v('mfg-rc-fruit'), farmLotRef: v('mfg-rc-ref'), kg: v('mfg-rc-kg'), pallets: v('mfg-rc-pal'), receivedOn: v('mfg-rc-date'), where: v('mfg-rc-where'), notes: v('mfg-rc-notes') }, { loadingLabel: 'Saving lot…' })
+      .then(r => { mfgCloseModal_(); alert('Saved: lot ' + r.lotNo + ' - ' + mfgKg_(r.kg) + ' ' + r.fruit + (r.pallets ? ', ' + r.pallets + ' pallet(s)' : '') + ' in the ' + r.where.toLowerCase() + '. Write the lot number on the pallets.'); loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openMfgFruit_(key) {
+  const B = mfgData.bulk || {};
+  const f = (B.fruits || []).find(x => x.key === key);
+  if (!f) return;
+  const lots = (B.lots || []).filter(l => l.fruitKey === key);
+  const can = mfgCanManage_();
+  mfgModal_(f.fruit, `Cold store ${mfgQty_(f.coldPallets)} pallets / ${mfgKg_(f.coldKg)} · freezer room ${mfgKg_(f.freezerNet)} · plan needs ${mfgKg_(Math.max(f.planKg, f.weekKg))} · about ${mfgKg_(f.dailyKg * 7)} a week at the sales pace`,
+    `${f.products.length ? `<p class="prep-meta">Packed into: ${f.products.map(escapeHtml).join(', ')}</p>` : ''}
+    <h3 style="margin:8px 0 4px;font-size:15px;">Lots in stock (oldest first - packing takes these first)</h3>
+    ${lots.length ? `<table class="prep-table"><tr><th>Lot</th><th>Farm</th><th class="num">Cold store</th><th class="num">Freezer room</th><th></th></tr>${lots.map(l => `<tr>
+      <td><a href="#" data-mfg-lot="${escapeHtml(l.lotNo)}"><strong>${escapeHtml(l.lotNo)}</strong></a><br><span class="prep-meta">in ${escapeHtml(mfgDate_(l.receivedOn))}</span></td>
+      <td>${escapeHtml(l.farm)}${l.farmLotRef ? `<br><span class="prep-meta">${escapeHtml(l.farmLotRef)}</span>` : ''}</td>
+      <td class="num">${l.coldPallets > 0 ? `${mfgQty_(l.coldPallets)} pal<br><span class="prep-meta">${mfgKg_(l.coldKg)}</span>` : '-'}</td>
+      <td class="num">${l.freezerKg > 0 ? mfgKg_(l.freezerKg) : '-'}</td>
+      <td>${can && l.coldPallets > 0 ? `<button class="btn-secondary" data-mfg-move="${escapeHtml(l.lotNo)}" style="padding:4px 10px;font-size:13px;white-space:nowrap;">Move pallets</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None on record.</p>'}
+    ${f.shortKg ? `<p style="color:var(--crit);font-weight:700;">${mfgKg_(f.shortKg)} packed with no bulk on record. Do a freezer room count to put it right.</p>` : ''}`);
+  document.querySelectorAll('[data-mfg-lot]').forEach(a => a.onclick = (e) => { e.preventDefault(); openMfgLot_(a.getAttribute('data-mfg-lot')); });
+  document.querySelectorAll('[data-mfg-move]').forEach(b => b.onclick = () => openMfgMove_(b.getAttribute('data-mfg-move')));
+}
+function openMfgMove_(lotNo) {
+  const l = ((mfgData.bulk || {}).lots || []).find(x => x.lotNo === lotNo);
+  if (!l) return;
+  const per = l.coldPallets > 0 ? l.coldKg / l.coldPallets : 0;
+  mfgModal_('Move pallets to the freezer room', `Lot ${l.lotNo} · ${l.fruit} · ${l.farm} · ${mfgQty_(l.coldPallets)} pallets / ${mfgKg_(l.coldKg)} in the cold store`,
+    `<div style="display:flex;gap:10px;"><div class="field" style="flex:1;"><label>Pallets</label><input type="number" id="mfg-mv-pal" min="1" max="${l.coldPallets}" step="1" value="1" inputmode="numeric"></div>
+    <div class="field" style="flex:1;"><label>Kg (empty = about <span id="mfg-mv-est">${mfgQty_(Math.round(per * 10) / 10)}</span>)</label><input type="number" id="mfg-mv-kg" min="0" step="any" inputmode="decimal"></div></div>
+    <div class="field"><label>Notes (optional)</label><input type="text" id="mfg-mv-notes"></div>
+    <button class="btn-primary" id="mfg-mv-save" style="width:100%;">Move</button>`);
+  document.getElementById('mfg-mv-pal').oninput = (e) => {
+    const n = Number(e.target.value) || 0;
+    document.getElementById('mfg-mv-est').textContent = mfgQty_(n >= l.coldPallets ? l.coldKg : Math.round(per * n * 10) / 10);
+  };
+  document.getElementById('mfg-mv-save').onclick = () => {
+    const btn = document.getElementById('mfg-mv-save'); btn.disabled = true;
+    apiPost('blendidBulkMove', { lotNo: l.lotNo, pallets: document.getElementById('mfg-mv-pal').value.trim(), kg: document.getElementById('mfg-mv-kg').value.trim(), notes: document.getElementById('mfg-mv-notes').value.trim() }, { loadingLabel: 'Moving…' })
+      .then(r => { mfgCloseModal_(); alert('Moved ' + r.pallets + ' pallet(s), ' + mfgKg_(r.kg) + ' of ' + r.fruit + ' (lot ' + r.lotNo + ') to the freezer room.'); loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openMfgLot_(lotNo) {
+  apiGet('getBlendidLot', { lotNo: lotNo }, { loadingLabel: 'Loading lot…' }).then(d => {
+    const l = d.lot, can = mfgCanManage_();
+    mfgModal_('Lot ' + l.lotNo, `${l.fruit} · ${l.farm}${l.farmLotRef ? ' (' + l.farmLotRef + ')' : ''} · received ${mfgDate_(l.receivedOn)}: ${mfgKg_(l.kg)}, ${mfgQty_(l.pallets)} pallets · now cold store ${mfgQty_(l.coldPallets)} pal / ${mfgKg_(l.coldKg)}, freezer room ${mfgKg_(l.freezerKg)}`,
+      `<h3 style="margin:8px 0 4px;font-size:15px;">Packed into</h3>
+      ${d.batches.length ? `<table class="prep-table"><tr><th>Batch</th><th>Product</th><th class="num">Fruit</th><th>Went to</th></tr>${d.batches.map(b => `<tr><td><a href="#" data-mfg-lotbatch="${escapeHtml(b.batchNo)}">${escapeHtml(b.batchNo)}</a></td><td>${escapeHtml(b.product)}</td><td class="num">${mfgKg_(b.kg)}</td><td>${b.customers.length ? b.customers.map(c => escapeHtml(c.customerName) + ' ' + escapeHtml(c.sageRef) + ' × ' + mfgQty_(c.qty)).join('<br>') : '<span class="prep-meta">still in stock</span>'}</td></tr>`).join('')}</table>` : '<p class="prep-meta">Not packed yet.</p>'}
+      ${d.moves.length ? `<h3 style="margin:14px 0 4px;font-size:15px;">Moved to the freezer room</h3><table class="prep-table"><tr><th>When</th><th>By</th><th class="num">Pallets</th><th class="num">Kg</th></tr>${d.moves.map(m => `<tr><td>${m.at ? fmtTime(m.at) : ''}</td><td>${escapeHtml(m.by)}</td><td class="num">${mfgQty_(m.pallets)}</td><td class="num">${mfgQty_(m.kg)}</td></tr>`).join('')}</table>` : ''}
+      ${d.adjustments.length ? `<h3 style="margin:14px 0 4px;font-size:15px;">Corrections</h3><table class="prep-table"><tr><th>When</th><th>Where</th><th class="num">Change</th><th>Why</th></tr>${d.adjustments.map(a => `<tr><td>${a.at ? fmtTime(a.at) : ''}<br><span class="prep-meta">${escapeHtml(a.by)}</span></td><td>${escapeHtml(a.where)}</td><td class="num">${a.kg ? (a.kg > 0 ? '+' : '') + mfgKg_(a.kg) : ''}${a.pallets ? ' ' + (a.pallets > 0 ? '+' : '') + a.pallets + ' pal' : ''}</td><td>${escapeHtml(a.reason)}</td></tr>`).join('')}</table>` : ''}
+      ${l.notes ? `<p class="prep-meta">Notes: ${escapeHtml(l.notes)}</p>` : ''}
+      ${can ? `<h3 style="margin:14px 0 4px;font-size:15px;">Correct this lot</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <label class="prep-meta">Where<br><select id="mfg-la-where" style="padding:8px;border:2px solid var(--line);border-radius:8px;"><option value="cold">Cold store</option><option value="freezer">Freezer room</option></select></label>
+          <label class="prep-meta">Kg (+/-)<br><input type="number" step="any" id="mfg-la-kg" style="width:100px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+          <label class="prep-meta">Pallets (+/-)<br><input type="number" step="1" id="mfg-la-pal" style="width:90px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+          <label class="prep-meta" style="flex:1;">Why<br><input type="text" id="mfg-la-reason" placeholder="cold store invoice, damaged…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+          <button class="btn-primary" id="mfg-la-save">Save</button>
+        </div>` : ''}`);
+    document.querySelectorAll('[data-mfg-lotbatch]').forEach(a => a.onclick = (e) => { e.preventDefault(); openMfgBatch_(a.getAttribute('data-mfg-lotbatch')); });
+    const save = document.getElementById('mfg-la-save');
+    if (save) save.onclick = () => {
+      save.disabled = true;
+      const v = id => document.getElementById(id).value.trim();
+      apiPost('blendidBulkAdjust', { lotNo: l.lotNo, where: v('mfg-la-where'), kg: v('mfg-la-kg'), pallets: v('mfg-la-pal'), reason: v('mfg-la-reason') }, { loadingLabel: 'Saving…' })
+        .then(() => { mfgCloseModal_(); loadMfg_(true); }).catch(err => { alert(err.message); save.disabled = false; });
+    };
+  }).catch(err => alert(err.message));
+}
+function openMfgBulkCount_() {
+  const fr = ((mfgData.bulk || {}).fruits || []).slice().sort((a, b) => a.fruit.localeCompare(b.fruit));
+  mfgModal_('Freezer room count', 'Weigh the bulk fruit in the factory freezer room and type the kg per fruit. Leave a fruit empty if you did not count it. The record changes to your count (oldest lots first) and a record is kept.',
+    `<table class="prep-table"><tr><th>Fruit</th><th class="num">On record</th><th class="num">Counted kg</th></tr>
+    ${fr.map(f => `<tr><td>${escapeHtml(f.fruit)}</td><td class="num">${mfgKg_(f.freezerNet)}</td><td class="num"><input type="number" min="0" step="any" inputmode="decimal" data-bulkcount="${escapeHtml(f.fruit)}" style="width:110px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr>`).join('')}
+    <tr><td><input type="text" id="mfg-bc-newfruit" list="mfg-fruit-list2" placeholder="another fruit" style="width:100%;padding:6px;border:2px solid var(--line);border-radius:8px;"><datalist id="mfg-fruit-list2">${mfgKnownFruits_().map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist></td><td></td><td class="num"><input type="number" min="0" step="any" id="mfg-bc-newkg" style="width:110px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr></table>
+    <button class="btn-primary" id="mfg-bc-save" style="margin-top:12px;width:100%;">Save count</button>`);
+  document.getElementById('mfg-bc-save').onclick = () => {
+    const counts = [];
+    document.querySelectorAll('[data-bulkcount]').forEach(i => { if (i.value.trim() !== '') counts.push({ fruit: i.getAttribute('data-bulkcount'), kg: i.value.trim() }); });
+    const nf = document.getElementById('mfg-bc-newfruit').value.trim(), nk = document.getElementById('mfg-bc-newkg').value.trim();
+    if (nf && nk !== '') counts.push({ fruit: nf, kg: nk });
+    if (!counts.length) { alert('Nothing counted yet.'); return; }
+    const btn = document.getElementById('mfg-bc-save'); btn.disabled = true;
+    apiPost('blendidBulkCount', { counts: counts }, { loadingLabel: 'Saving count…' })
+      .then(r => { mfgCloseModal_(); alert('Count saved: ' + r.counted + ' fruit(s)' + (r.changed.length ? ', changed: ' + r.changed.map(c => c.fruit + ' ' + (c.diff > 0 ? '+' : '') + mfgKg_(c.diff)).join(', ') : ', all matched') + '.'); loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openMfgUsage_() {
+  const U = (mfgData.bulk || {}).usage || { years: [], fruits: [] };
+  const ys = U.years || [];
+  mfgModal_('Bulk fruit usage per year', 'Kg of bulk fruit used (packed + packing loss) and received per fruit - for next season\'s buying. "A year at today\'s pace" = what the Frozen products sell now × 365 days.',
+    !U.fruits.length ? '<p class="prep-meta">Nothing yet.</p>' : `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Fruit</th><th class="num">A year at today's pace</th><th class="num">Used, last 12 months</th><th class="num">Received, last 12 months</th>${ys.map(y => `<th class="num">${escapeHtml(y)} used / received</th>`).join('')}</tr>
+    ${U.fruits.map(f => `<tr><td><strong>${escapeHtml(f.fruit)}</strong></td><td class="num">${f.yearKg ? mfgKg_(f.yearKg) : '-'}</td><td class="num">${mfgKg_(f.used12)}${f.loss12 ? `<br><span class="prep-meta">${mfgKg_(f.loss12)} loss</span>` : ''}</td><td class="num">${mfgKg_(f.received12)}</td>${ys.map(y => { const b = f.byYear[y]; return `<td class="num">${b ? mfgQty_(b.used) + ' / ' + mfgQty_(b.received) : '-'}</td>`; }).join('')}</tr>`).join('')}</table></div>
+    <p class="prep-meta">The bulk record started with the first lot received, so the first year is part of a year.</p>`);
+}
+// 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
+// goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
+let mfgTab = localStorage.getItem('df_mfg_tab') === 'cost' ? 'cost' : 'prod', costData = null, costLoading = false;
+const costR_ = n => n === null || n === undefined ? '-' : 'R' + (Math.round(Number(n) * 100) / 100).toFixed(2);
+const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-weight:800;${g < 40 ? 'color:var(--crit);' : g < 55 ? 'color:var(--warn);' : 'color:var(--green);'}">${mfgQty_(g)}%</span>`;
+function setMfgTab_(t) {
+  mfgTab = t; localStorage.setItem('df_mfg_tab', t);
+  document.getElementById('mfg-prod').classList.toggle('hidden', t !== 'prod');
+  document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
+  document.querySelectorAll('[data-mfg-tab]').forEach(b => { const on = b.getAttribute('data-mfg-tab') === t; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); });
+  if (boardView === 'mfg') loadMfg_(false);
+}
+function loadCost_(manual) {
+  if (!isBlendid_() || costLoading) return;
+  costLoading = true;
+  if (!costData) document.getElementById('cost-body').innerHTML = '<p class="prep-meta">Loading recipes…</p>';
+  apiGet('getBlendidCostings', {}, manual || !costData ? { loadingLabel: 'Loading recipes…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+    .then(d => { costData = d; renderCost_(); })
+    .catch(err => { document.getElementById('cost-body').innerHTML = '<p class="prep-meta">Could not load recipes: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { costLoading = false; });
+}
+function renderCost_() {
+  if (!costData) return;
+  const money = costData.withMoney, can = mfgCanManage_();
+  document.getElementById('cost-new-btn').classList.toggle('hidden', !can);
+  const sel = document.getElementById('cost-list');
+  const cur = sel.value || localStorage.getItem('df_cost_list') || '';
+  sel.innerHTML = `<option value="">All price lists</option>` + costData.priceLists.map(l => `<option ${l === cur ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('');
+  const list = sel.value;
+  const q = document.getElementById('cost-search').value.trim().toLowerCase();
+  const soldOnly = document.getElementById('cost-sold').checked;
+  const rows = costData.recipes.filter(r => (!list || r.prices.some(p => p.priceList === list))
+    && (!soldOnly || r.products.length)
+    && (!q || (r.name + ' ' + r.source + ' ' + r.lines.map(l => l.ingredient).join(' ') + ' ' + r.products.map(p => p.product).join(' ') + ' ' + r.prices.map(p => p.priceList).join(' ')).toLowerCase().includes(q)))
+    .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
+  document.getElementById('cost-count').textContent = rows.length + ' of ' + costData.recipes.length;
+  const priceOf = r => { const ps = r.prices.filter(p => !list || p.priceList === list).filter(p => p.price !== null && p.price !== undefined); return ps; };
+  const noPrice = costData.ingredients.filter(i => money && i.pricePerKg === null && i.usedIn);
+  let html = money ? `<p class="prep-meta">Cost = ingredients × (1 + <strong>${mfgQty_(costData.upliftPct)}%</strong>)${can ? ' (<a href="#" id="cost-uplift">change</a>)' : ''} + packaging, as in the BLENDID worksheet (×1.1). GP = (price − cost) ÷ price.${noPrice.length ? ` <span style="color:var(--crit);">${noPrice.length} ingredient${noPrice.length === 1 ? ' has' : 's have'} no price - those recipes cost too low (marked ⚠). <a href="#" id="cost-noprice">Show them</a>.</span>` : ''}</p>` : '';
+  html += !rows.length ? '<p class="prep-meta">No recipes match.</p>' : `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Recipe</th><th>Size</th><th>Sage product</th><th class="num">Kg</th>${money ? '<th class="num">Cost</th><th class="num">Price</th><th class="num">GP</th>' : '<th>Price lists</th>'}</tr>
+    ${rows.map(r => { const ps = priceOf(r); return `<tr data-cost-recipe="${escapeHtml(r.id)}" style="cursor:pointer;${r.active ? '' : 'opacity:.5;'}">
+      <td><strong>${escapeHtml(r.name)}</strong>${r.missing && r.missing.length && money ? ' <span title="Missing prices: ' + escapeHtml(r.missing.join(', ')) + '" style="color:var(--crit);">⚠</span>' : ''}<br><span class="prep-meta">${escapeHtml(r.id)} · ${escapeHtml(r.source)}${r.active ? '' : ' · not in use'}</span></td>
+      <td>${escapeHtml(r.size || '')}</td>
+      <td>${r.products.length ? r.products.map(p => escapeHtml(p.product) + (p.soldPerWeek ? ` <span class="prep-meta">${mfgQty_(p.soldPerWeek)}/wk</span>` : '')).join('<br>') : '<span class="prep-meta">-</span>'}</td>
+      <td class="num">${mfgQty_(r.kg)}</td>
+      ${money ? `<td class="num">${costR_(r.cost)}</td><td class="num">${ps.length ? ps.map(p => costR_(p.price) + (list ? '' : `<br><span class="prep-meta">${escapeHtml(p.priceList)}</span>`)).slice(0, list ? 1 : 3).join('<br>') + (!list && ps.length > 3 ? `<br><span class="prep-meta">+${ps.length - 3} more</span>` : '') : '-'}</td>
+        <td class="num">${ps.length ? (list ? costGp_(ps[0].gp) : costGp_(Math.min(...ps.map(p => p.gp)))  + (ps.length > 1 ? `<br><span class="prep-meta">lowest</span>` : '')) : '-'}</td>`
+        : `<td class="prep-meta">${r.prices.map(p => escapeHtml(p.priceList)).join(', ')}</td>`}</tr>`; }).join('')}</table></div>`;
+  document.getElementById('cost-body').innerHTML = html;
+  document.querySelectorAll('[data-cost-recipe]').forEach(el => el.onclick = () => openCostRecipe_(el.getAttribute('data-cost-recipe')));
+  const up = document.getElementById('cost-uplift');
+  if (up) up.onclick = (e) => {
+    e.preventDefault();
+    const v = prompt('% added on top of the ingredient cost (waste, labour...). The worksheet uses 10. Empty = 10.', String(costData.upliftPct));
+    if (v === null) return;
+    apiPost('blendidSaveCostSettings', { upliftPct: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCost_(true)).catch(err => alert(err.message));
+  };
+  const np = document.getElementById('cost-noprice');
+  if (np) np.onclick = (e) => { e.preventDefault(); openCostIngredients_(true); };
+}
+function openCostRecipe_(id) {
+  const r = costData.recipes.find(x => x.id === id);
+  if (!r) return;
+  const money = costData.withMoney, can = mfgCanManage_();
+  const body = (n) => `<table class="prep-table"><tr><th>Ingredient</th><th class="num">Kg each</th><th class="num">Kg for ${mfgQty_(n)}</th>${money ? '<th class="num">R/kg</th><th class="num">Cost</th>' : ''}</tr>
+    ${r.lines.map((l, i) => `${l.part && (i === 0 || r.lines[i - 1].part !== l.part) ? `<tr><td colspan="5" class="prep-meta" style="font-weight:800;">${escapeHtml(l.part)}</td></tr>` : ''}<tr>
+      <td>${l.part ? '&nbsp;&nbsp;' : ''}${escapeHtml(l.ingredient)}</td><td class="num">${mfgQty_(l.kg * 1000)} g</td><td class="num"><strong>${mfgQty_(Math.round(l.kg * n * 1000) / 1000)} kg</strong></td>
+      ${money ? `<td class="num">${l.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(l.pricePerKg)}</td><td class="num">${costR_(l.cost)}</td>` : ''}</tr>`).join('')}
+    <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(r.kg * 1000)} g</strong></td><td class="num"><strong>${mfgQty_(Math.round(r.kg * n * 1000) / 1000)} kg</strong></td>${money ? `<td></td><td class="num"><strong>${costR_(r.ingredientCost)}</strong></td>` : ''}</tr></table>`;
+  mfgModal_(r.name + (r.size ? ' ' + r.size : ''), `${r.id} · ${r.source}${r.active ? '' : ' · not in use'}${r.updatedBy && r.updatedBy !== 'Import BLENDID.xlsx' ? ' · changed by ' + r.updatedBy : ''}`,
+    `<div class="prep-meta" style="margin-bottom:6px;">Make <input type="number" id="cost-scale" value="1" min="1" step="1" inputmode="numeric" style="width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;"> → kg of each ingredient:</div>
+    <div id="cost-lines">${body(1)}</div>
+    ${money ? `<div class="impact-verdict same" style="margin-top:10px;">Cost <strong>${costR_(r.cost)}</strong> = ${costR_(r.ingredientCost)} ingredients × ${mfgQty_(1 + costData.upliftPct / 100)}${r.packaging ? ' + ' + costR_(r.packaging) + ' packaging' : ''}${r.missing.length ? `<br><span style="color:var(--crit);">Missing prices: ${escapeHtml(r.missing.join(', '))} - cost too low.</span>` : ''}</div>
+      <h3 style="margin:14px 0 4px;font-size:15px;">Price lists</h3>
+      ${r.prices.length ? `<table class="prep-table"><tr><th>Price list</th><th class="num">Price</th><th class="num">GP</th><th class="num">Profit each</th></tr>${r.prices.map(p => `<tr><td>${escapeHtml(p.priceList)}</td><td class="num">${costR_(p.price)}</td><td class="num">${costGp_(p.gp)}</td><td class="num">${p.price ? costR_(p.price - r.cost) : '-'}</td></tr>`).join('')}</table>` : '<p class="prep-meta">On no price list.</p>'}` : ''}
+    <h3 style="margin:14px 0 4px;font-size:15px;">Sage product</h3>
+    ${r.products.length ? r.products.map(p => `<div>${escapeHtml(p.product)}${p.soldPerWeek ? ` <span class="prep-meta">· about ${mfgQty_(p.soldPerWeek)} a week</span>` : ''}</div>`).join('') : '<p class="prep-meta">Not tied to a Sage product.</p>'}
+    ${r.notes ? `<p class="prep-meta">Notes: ${escapeHtml(r.notes)}</p>` : ''}
+    ${can ? `<div style="display:flex;gap:8px;margin-top:14px;"><button class="btn-primary" id="cost-edit" style="flex:1;">Edit</button><button class="btn-secondary" id="cost-copy" style="flex:1;">Copy as a new recipe</button></div>` : ''}`, true);
+  document.getElementById('cost-scale').oninput = (e) => { document.getElementById('cost-lines').innerHTML = body(Math.max(0, Number(e.target.value) || 0)); };
+  const ed = document.getElementById('cost-edit'); if (ed) ed.onclick = () => openCostEdit_(r, false);
+  const cp = document.getElementById('cost-copy'); if (cp) cp.onclick = () => openCostEdit_(r, true);
+}
+function openCostEdit_(r, copy) {
+  const isNew = !r || copy;
+  r = r || { name: '', size: '350ml', active: true, packaging: null, notes: '', lines: [], prices: [], products: [] };
+  const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
+  const lineRow = l => `<tr class="ce-line"><td><input class="ce-ing" list="ce-ing-list" value="${escapeHtml(l.ingredient || '')}" style="width:100%;${inp}"></td>
+    <td><input class="ce-kg" type="number" min="0" step="any" inputmode="decimal" value="${l.kg ? Math.round(l.kg * 1000 * 1000) / 1000 : ''}" style="width:80px;${inp}"></td>
+    <td><select class="ce-part" style="${inp}"><option value="">Main</option><option ${l.part === 'Powerball' ? 'selected' : ''}>Powerball</option></select></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
+  const priceRow = p => `<tr class="ce-price"><td><input class="ce-pl" list="ce-pl-list" value="${escapeHtml(p.priceList || '')}" style="width:100%;${inp}"></td><td><input class="ce-pr" type="number" min="0" step="any" value="${p.price === null || p.price === undefined ? '' : p.price}" style="width:90px;${inp}"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
+  const prodRow = p => `<tr class="ce-prod"><td><input class="ce-pd" list="ce-pd-list" value="${escapeHtml(p || '')}" style="width:100%;${inp}"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
+  mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.',
+    `<datalist id="ce-ing-list">${costData.ingredients.map(i => `<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
+    <datalist id="ce-pl-list">${costData.priceLists.map(l => `<option value="${escapeHtml(l)}">`).join('')}</datalist>
+    <datalist id="ce-pd-list">${(costData.sageProducts || []).map(p => `<option value="${escapeHtml(p.product)}">`).join('')}</datalist>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <div class="field" style="flex:2;min-width:200px;"><label>Name</label><input type="text" id="ce-name" value="${escapeHtml(copy ? r.name + ' (copy)' : r.name)}"></div>
+      <div class="field" style="flex:1;min-width:90px;"><label>Size</label><input type="text" id="ce-size" value="${escapeHtml(r.size || '')}" placeholder="350ml"></div>
+      <div class="field" style="flex:1;min-width:110px;"><label>Packaging (R each)</label><input type="number" min="0" step="any" id="ce-pack" value="${r.packaging === null || r.packaging === undefined ? '' : r.packaging}"></div>
+    </div>
+    <h3 style="margin:8px 0 4px;font-size:15px;">Ingredients (grams in one)</h3>
+    <table class="prep-table" id="ce-lines"><tr><th>Ingredient</th><th>Grams</th><th>Part</th><th></th></tr>${(r.lines.length ? r.lines : [{}]).map(lineRow).join('')}</table>
+    <button class="btn-secondary" id="ce-add-line" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ ingredient</button>
+    <h3 style="margin:14px 0 4px;font-size:15px;">Price lists</h3>
+    <table class="prep-table" id="ce-prices"><tr><th>Price list (customer)</th><th>Price R</th><th></th></tr>${r.prices.map(priceRow).join('')}</table>
+    <button class="btn-secondary" id="ce-add-price" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ price list</button>
+    <h3 style="margin:14px 0 4px;font-size:15px;">Sage product(s) made with this recipe</h3>
+    <table class="prep-table" id="ce-prods">${(copy ? [] : r.products.map(p => p.product)).map(prodRow).join('')}</table>
+    <button class="btn-secondary" id="ce-add-prod" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ Sage product</button>
+    <p class="prep-meta">A Sage product belongs to one recipe: adding it here takes it off any other.</p>
+    <div class="field"><label>Notes</label><input type="text" id="ce-notes" value="${escapeHtml(r.notes || '')}"></div>
+    <label class="prep-meta" style="display:block;margin:6px 0;"><input type="checkbox" id="ce-active" ${r.active ? 'checked' : ''}> In use (untick for old / trial recipes)</label>
+    <button class="btn-primary" id="ce-save" style="width:100%;margin-top:8px;">Save recipe</button>
+    ${!isNew ? '<button class="btn-secondary" id="ce-delete" style="width:100%;margin-top:8px;color:var(--crit);">Delete recipe</button>' : ''}`, true);
+  const wire = () => document.querySelectorAll('.ce-del').forEach(b => b.onclick = () => b.closest('tr').remove());
+  wire();
+  document.getElementById('ce-add-line').onclick = () => { document.getElementById('ce-lines').insertAdjacentHTML('beforeend', lineRow({})); wire(); };
+  document.getElementById('ce-add-price').onclick = () => { document.getElementById('ce-prices').insertAdjacentHTML('beforeend', priceRow({})); wire(); };
+  document.getElementById('ce-add-prod').onclick = () => { document.getElementById('ce-prods').insertAdjacentHTML('beforeend', prodRow('')); wire(); };
+  document.getElementById('ce-save').onclick = () => {
+    const lines = [...document.querySelectorAll('.ce-line')].map(tr => ({ ingredient: tr.querySelector('.ce-ing').value.trim(), kg: (Number(tr.querySelector('.ce-kg').value) || 0) / 1000, part: tr.querySelector('.ce-part').value })).filter(l => l.ingredient);
+    const prices = [...document.querySelectorAll('.ce-price')].map(tr => ({ priceList: tr.querySelector('.ce-pl').value.trim(), price: tr.querySelector('.ce-pr').value.trim() })).filter(p => p.priceList);
+    const products = [...document.querySelectorAll('.ce-pd')].map(i => i.value.trim()).filter(Boolean);
+    const btn = document.getElementById('ce-save'); btn.disabled = true;
+    apiPost('blendidSaveRecipe', { id: isNew ? '' : r.id, name: document.getElementById('ce-name').value.trim(), size: document.getElementById('ce-size').value.trim(), packaging: document.getElementById('ce-pack').value.trim(),
+      notes: document.getElementById('ce-notes').value.trim(), active: document.getElementById('ce-active').checked, lines: lines, prices: prices, products: products }, { loadingLabel: 'Saving recipe…' })
+      .then(res => apiGet('getBlendidCostings', {}, { loadingLabel: 'Re-costing…', timeoutMs: 60000 }).then(d => { costData = d; renderCost_(); openCostRecipe_(res.id); }))
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+  const del = document.getElementById('ce-delete');
+  if (del) del.onclick = () => {
+    if (!confirm('Delete ' + r.name + ' (' + r.id + ')? Its price lists and Sage product link go too. Unticking "In use" keeps it instead.')) return;
+    apiPost('blendidDeleteRecipe', { id: r.id }, { loadingLabel: 'Deleting…' }).then(() => { mfgCloseModal_(); loadCost_(true); }).catch(err => alert(err.message));
+  };
+}
+function openCostIngredients_(noPriceOnly) {
+  const money = costData.withMoney, can = mfgCanManage_();
+  const list = costData.ingredients.filter(i => !noPriceOnly || (i.pricePerKg === null && i.usedIn));
+  mfgModal_(noPriceOnly ? 'Ingredients with no price' : 'Ingredients', (money ? 'Price per kg (from the worksheet\'s Stock sheet). Change a price and every recipe re-costs. ' : '') + 'Kg a week = what the Sage products tied to recipes sell, × the recipe.',
+    `<input type="text" id="ci-find" placeholder="Find…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
+    <table class="prep-table"><tr><th>Ingredient</th>${money ? '<th class="num">R per kg</th>' : ''}<th class="num">In recipes</th><th class="num">Kg a week</th>${can ? '<th></th>' : ''}</tr>
+    ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}"><td>${escapeHtml(i.name)}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
+      ${money ? `<td class="num">${i.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(i.pricePerKg)}</td>` : ''}
+      <td class="num">${i.usedIn}</td><td class="num">${i.kgPerWeek ? mfgQty_(i.kgPerWeek) : '-'}</td>
+      ${can ? `<td><button class="btn-secondary" data-ci-edit="${escapeHtml(i.name)}" style="padding:4px 10px;font-size:13px;">Edit</button></td>` : ''}</tr>`).join('')}</table>
+    ${can ? '<button class="btn-primary" id="ci-new" style="width:100%;margin-top:10px;">+ New ingredient</button>' : ''}`, true);
+  document.getElementById('ci-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-ci]').forEach(tr => tr.style.display = !q || tr.getAttribute('data-ci').includes(q) ? '' : 'none'); };
+  const edit = (i) => {
+    const inp = 'padding:8px;border:2px solid var(--line);border-radius:8px;';
+    mfgModal_(i ? i.name : 'New ingredient', i ? `In ${i.usedIn} recipe(s). Renaming changes them all.` : '',
+      `<div class="field"><label>Name</label><input type="text" id="ci-name" value="${escapeHtml(i ? i.name : '')}"></div>
+      <div style="display:flex;gap:10px;"><div class="field" style="flex:1;"><label>Price R per kg (empty = unknown)</label><input type="number" min="0" step="any" id="ci-price" value="${i && i.pricePerKg !== null ? i.pricePerKg : ''}"></div>
+      <div class="field" style="flex:1;"><label>Unit</label><input type="text" id="ci-unit" value="${escapeHtml(i ? i.unit : 'kg')}" style="${inp}"></div></div>
+      <div class="field"><label>Notes (supplier…)</label><input type="text" id="ci-notes" value="${escapeHtml(i ? i.notes : '')}"></div>
+      <button class="btn-primary" id="ci-save" style="width:100%;">Save</button>`);
+    document.getElementById('ci-save').onclick = () => {
+      const btn = document.getElementById('ci-save'); btn.disabled = true;
+      apiPost('blendidSaveIngredient', { oldName: i ? i.name : '', name: document.getElementById('ci-name').value.trim(), pricePerKg: document.getElementById('ci-price').value.trim(), unit: document.getElementById('ci-unit').value.trim(), notes: document.getElementById('ci-notes').value.trim() }, { loadingLabel: 'Saving…' })
+        .then(() => apiGet('getBlendidCostings', {}, { loadingLabel: 'Re-costing…', timeoutMs: 60000 })).then(d => { costData = d; renderCost_(); openCostIngredients_(noPriceOnly); })
+        .catch(err => { alert(err.message); btn.disabled = false; });
+    };
+  };
+  document.querySelectorAll('[data-ci-edit]').forEach(b => b.onclick = () => edit(costData.ingredients.find(x => x.name === b.getAttribute('data-ci-edit'))));
+  const nw = document.getElementById('ci-new'); if (nw) nw.onclick = () => edit(null);
+}
+// 27 Nov 2026: production schedule per shift (server: blendidSchedule_ - Financials roster x units per person-hour).
+function mfgDayLabel_(iso) {
+  const t = mfgData.today || '';
+  if (iso === t) return 'Today';
+  const d = new Date(iso + 'T12:00:00');
+  const tm = new Date(t + 'T12:00:00'); tm.setDate(tm.getDate() + 1);
+  if (d.toDateString() === tm.toDateString()) return 'Tomorrow';
+  return d.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+function renderMfgSchedule_() {
+  const el = document.getElementById('mfg-schedule');
+  const sc = mfgData.schedule || { slots: [], backlog: [] };
+  const can = mfgCanManage_();
+  const slots = sc.slots || [], backlog = sc.backlog || [];
+  document.getElementById('mfg-sched-count').textContent = slots.length ? slots.length + ' shift' + (slots.length === 1 ? '' : 's') : '';
+  let html = '';
+  if (sc.error) html += `<p class="prep-meta" style="color:var(--crit);font-weight:700;">Shifts could not be read from the Financials app: ${escapeHtml(sc.error)}</p>`;
+  const b = sc.rateBasis;
+  const rateTxt = sc.rate ? `<strong>${mfgQty_(sc.rate)} units per person-hour</strong> ` + (sc.rateSource === 'set' ? '(set by a manager' + (sc.autoRate ? `; automatic would be ${mfgQty_(sc.autoRate)}` : '') + ')'
+      : sc.rateSource === 'learned' || sc.rateSource === 'mixed' ? `(${sc.rateSource === 'learned' ? 'learned from your logged batches' : 'part learned, part sales estimate ' + mfgQty_(sc.autoRate || 0)})`
+      : `(automatic: ${mfgQty_(b.units)} units sold ÷ ${mfgQty_(b.hours)} hours the Blendid floor worked, ${escapeHtml(mfgDate_(b.from))} – ${escapeHtml(mfgDate_(b.to))}${b.source === 'orders' ? ' - only a few days of orders, treat as rough' : ''})`)
+    : '<strong style="color:var(--crit);">capacity unknown</strong> (no hours worked or sales on record yet) - everything is listed on the first shift in order of priority';
+  // 27 Nov 2026: learned rate (server blendidLearnedRates_) - real output from logged batches ÷ hours worked
+  const L = sc.learned, dr = sc.deptRate || {};
+  const learnTxt = sc.rateSource === 'set' ? (L && L.rate ? ` Learned from logged batches so far: ${mfgQty_(L.rate)}.` : '')
+    : L && L.days ? ` <a href="#" id="mfg-learn-info"><strong>Learning: ${Math.round(L.weight * 100)}%</strong></a> from ${L.days} day${L.days === 1 ? '' : 's'} of logged batches (${mfgQty_(L.rate)} units per person-hour)${L.weight < 1 ? `, the rest from the sales estimate - fully learned after ${Math.ceil(L.days / L.weight)} good days` : ''}. Day Shift ${dr['Day Shift'] ? mfgQty_(dr['Day Shift']) : '-'}, Night Shift ${dr['Night Shift'] ? mfgQty_(dr['Night Shift']) : '-'} per person-hour.`
+    : ' <strong>Learning:</strong> not started - it learns the real pace from the batches you log (units made ÷ hours worked that shift), so log every batch.';
+  html += `<p class="prep-meta">Shifts and people come from the Blendid Day Shift / Night Shift rosters in the Financials app (leave left out). Capacity = rostered hours × ${rateTxt}.${can ? ' <a href="#" id="mfg-rate-edit">Change</a>' : ''}${learnTxt} Each shift makes what runs out soonest first, then tops stock up to the minimum, in whole runs. Log batches as you make them - the plan updates.</p>`;
+  if ((sc.shortToday || []).length) html += `<div style="background:#fde8e8;border:2px solid var(--crit);border-radius:8px;padding:10px 12px;margin:8px 0;font-weight:700;">Short for today's orders (already too late): ${sc.shortToday.map(x => escapeHtml(x.product) + ' ' + mfgQty_(x.qty)).join(', ')}. Make these first.</div>`;
+  if (!slots.length && !sc.error) html += '<p class="prep-meta">No Blendid shifts rostered in the next ' + (sc.days || 7) + ' days.</p>';
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;">' + slots.map((sl, i) => {
+    const pct = sl.capacity ? Math.min(100, Math.round(sl.used / sl.capacity * 100)) : 0;
+    return `<div class="order-card" style="padding:12px;">
+      <div data-mfg-slot="${i}" style="cursor:pointer;">
+        <div style="font-weight:800;font-size:16px;">${escapeHtml(mfgDayLabel_(sl.date))} · ${escapeHtml(sl.department)}${sl.inProgress ? ' <span class="prep-meta">(on now)</span>' : ''}</div>
+        <div class="prep-meta">${escapeHtml(sl.start)}–${escapeHtml(sl.end)} · ${sl.people.length} ${sl.people.length === 1 ? 'person' : 'people'}${sl.away.length ? ` (${sl.away.length} away)` : ''} · ${mfgQty_(sl.inProgress ? sl.hoursLeft : sl.hours)} h${sl.inProgress ? ' left' : ''}</div>
+        ${sl.capacity !== null ? `<div class="prep-meta">Planned ${mfgQty_(sl.used)} of ~${mfgQty_(sl.capacity)} units</div><div style="height:6px;background:var(--line);border-radius:3px;margin:4px 0 8px;"><div style="height:6px;width:${pct}%;background:${pct >= 100 ? 'var(--warn)' : 'var(--green)'};border-radius:3px;"></div></div>` : ''}
+      </div>
+      ${sl.items.length ? `<table class="prep-table" style="margin:0;">${sl.items.map(it => `<tr><td>${escapeHtml(it.product)}${it.due ? `<br><span class="prep-meta" style="${it.late ? 'color:var(--crit);font-weight:800;' : ''}">${it.late ? 'LATE - needed ' : 'for '}${escapeHtml(mfgDayLabel_(it.due).toLowerCase() === 'today' ? 'today' : mfgDayLabel_(it.due))}</span>` : '<br><span class="prep-meta">top up to minimum</span>'}</td>
+        <td class="num" style="font-weight:800;">${mfgQty_(it.qty)}${it.runs ? `<br><span class="prep-meta">${mfgQty_(it.runs)} run${it.runs === 1 ? '' : 's'}</span>` : ''}</td>
+        <td class="num"><button class="btn-secondary" data-mfg-slot-log="${i}|${escapeHtml(it.key)}" style="padding:4px 10px;font-size:13px;white-space:nowrap;">+ Log</button></td></tr>`).join('')}</table>` : '<p class="prep-meta">Nothing needed - stock is above the minimum.</p>'}
+    </div>`;
+  }).join('') + '</div>';
+  if (backlog.length) html += `<div style="background:#fff4d6;border:2px solid #e0b84a;border-radius:8px;padding:10px 12px;margin-top:12px;"><strong>Does not fit in these shifts:</strong> ${backlog.map(x => `${escapeHtml(x.product)} ${mfgQty_(x.qty)}${x.due ? ` <span style="color:var(--crit);">(needed ${escapeHtml(mfgDayLabel_(x.due))})</span>` : ''}`).join(', ')}. More people, overtime, or a lower minimum.</div>`;
+  el.innerHTML = html;
+  el.querySelectorAll('[data-mfg-slot]').forEach(h => h.onclick = () => {
+    const sl = slots[Number(h.getAttribute('data-mfg-slot'))];
+    mfgModal_(mfgDayLabel_(sl.date) + ' · ' + sl.department, sl.start + '–' + sl.end + ' · rostered in the Financials app',
+      `<table class="prep-table"><tr><th>Person</th><th>Shift</th><th class="num">Hours</th></tr>${sl.people.map(p => `<tr><td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.start)}–${escapeHtml(p.end)}</td><td class="num">${mfgQty_(p.hours)}</td></tr>`).join('')}</table>
+      ${sl.away.length ? `<p class="prep-meta" style="margin-top:8px;">Away: ${sl.away.map(a => escapeHtml(a.name) + ' (' + escapeHtml(a.why) + ')').join(', ')}</p>` : ''}
+      <p class="prep-meta" style="margin-top:8px;">${sl.capacity !== null ? `Capacity ${mfgQty_(sl.inProgress ? sl.hoursLeft : sl.hours)} h × ${mfgQty_(sl.rate || sc.rate)} units per person-hour ≈ ${mfgQty_(sl.capacity)} units; planned ${mfgQty_(sl.used)}.` : 'Capacity unknown.'}</p>`);
+  });
+  el.querySelectorAll('[data-mfg-slot-log]').forEach(btn => btn.onclick = (e) => {
+    e.stopPropagation();
+    const [i, key] = btn.getAttribute('data-mfg-slot-log').split('|');
+    const it = (slots[Number(i)].items || []).find(x => x.key === key);
+    if (it) openMfgLogBatch_(it.product, it.qty);
+  });
+  const li = document.getElementById('mfg-learn-info');
+  if (li) li.onclick = (e) => {
+    e.preventDefault();
+    mfgModal_('How the pace is learned', 'Units made (logged batches) ÷ hours that shift really worked (Financials clock-ins), last 28 days, today left out.',
+      `<table class="prep-table"><tr><th>Day</th><th>Shift</th><th class="num">Units made</th><th class="num">Hours worked</th><th class="num">Per person-hour</th></tr>
+      ${(L.list || []).map(d => `<tr><td>${escapeHtml(mfgDayLabel_(d.day))}</td><td>${escapeHtml(d.dept)}</td><td class="num">${mfgQty_(d.units)}</td><td class="num">${mfgQty_(d.hours)}</td><td class="num">${mfgQty_(d.rate)}</td></tr>`).join('')}</table>
+      <p class="prep-meta" style="margin-top:8px;">Learned ${mfgQty_(L.rate)} per person-hour from ${L.days} day(s)${sc.autoRate ? `; sales estimate ${mfgQty_(sc.autoRate)}` : ''}. Used now: ${Math.round(L.weight * 100)}% learned${L.weight < 1 ? ' + ' + (100 - Math.round(L.weight * 100)) + '% sales estimate' : ''}. A shift gets its own figure after 3 days of its own batches.${L.ignored ? ` ${L.ignored} day(s) ignored: far below the usual pace, probably not every batch was logged.` : ''}</p>`);
+  };
+  const re = document.getElementById('mfg-rate-edit');
+  if (re) re.onclick = (e) => {
+    e.preventDefault();
+    const v = prompt('Units one person makes per hour (all products). Leave empty for automatic' + (sc.autoRate ? ' (' + sc.autoRate + ')' : '') + '.', sc.rateSource === 'set' ? sc.rate : '');
+    if (v === null) return;
+    apiPost('blendidSaveRate', { unitsPerPersonHour: v.trim() }, { loadingLabel: 'Saving…', timeoutMs: 60000 })
+      .then(d => { mfgData = d; renderMfg_(); }).catch(err => alert(err.message));
+  };
+}
+// Stock-take (27 Nov 2026): count per product; empty = not counted. The app books the differences.
+function openMfgStockTake_() {
+  const list = (mfgData && mfgData.products || []).slice().sort((a, b) => a.product.localeCompare(b.product));
+  mfgModal_('Stock-take', 'Count what is in the freezer and type it in. Leave a product empty if you did not count it. The app changes its stock to your count and keeps a record.',
+    `<div style="background:#fff4d6;border:2px solid #e0b84a;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-weight:700;">⚠ Do the stock-take at the END of the day, once all of today's orders have been dispatched. Orders delivered today or earlier are treated as already gone - counting before the trucks leave makes the stock too high.</div>
+    <input type="text" id="mfg-count-filter" placeholder="Find a product…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
+    <div style="max-height:55vh;overflow:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th></tr>
+    ${list.map(p => `<tr data-count-row="${escapeHtml(p.product.toLowerCase())}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td><td class="num">${mfgQty_(p.inStock)}</td>
+      <td class="num"><input type="number" min="0" step="any" inputmode="decimal" data-count-product="${escapeHtml(p.product)}" data-count-record="${p.inStock}" style="width:100px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr>`).join('')}
+    </table></div>
+    <button class="btn-primary" id="mfg-count-save" style="margin-top:12px;width:100%;">Save count</button>`);
+  document.getElementById('mfg-count-filter').oninput = (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll('[data-count-row]').forEach(r => r.style.display = !q || r.getAttribute('data-count-row').includes(q) ? '' : 'none');
+  };
+  document.getElementById('mfg-count-save').onclick = () => {
+    const counts = [], diffs = [];
+    document.querySelectorAll('[data-count-product]').forEach(inp => {
+      const v = inp.value.trim();
+      if (v === '') return;
+      const n = Number(v);
+      if (!(n >= 0)) return;
+      counts.push({ product: inp.getAttribute('data-count-product'), counted: n });
+      const d = n - Number(inp.getAttribute('data-count-record'));
+      if (d) diffs.push(inp.getAttribute('data-count-product') + ': ' + (d > 0 ? '+' : '') + mfgQty_(d));
+    });
+    if (!counts.length) { alert('Nothing counted yet.'); return; }
+    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to the stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + '\n\nSave?')) return;
+    const btn = document.getElementById('mfg-count-save'); btn.disabled = true;
+    apiPost('blendidStockTake', { counts: counts }, { loadingLabel: 'Saving the count…' })
+      .then(r => { mfgCloseModal_(); alert('Stock-take saved: ' + r.counted + ' product(s), ' + r.changed.length + ' changed.'); loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+// 27 Nov 2026: where the automatic minimum comes from.
+function mfgDemandText_() {
+  const d = (mfgData && mfgData.demand) || {};
+  const days = d.minDays || 14;
+  const src = d.source === 'Sage' ? `Blendid's sales in Sage ${mfgDate_(d.from)} – ${mfgDate_(d.to)}` : `only ${d.windowDays || 1} day${(d.windowDays || 1) === 1 ? '' : 's'} of Blendid orders in this app (${mfgDate_(d.from)} – ${mfgDate_(d.to)}) - Sage sales not read yet, so treat these minimums as rough`;
+  const err = d.lastError ? ` <strong style="color:var(--crit);">Last Sage read failed (${escapeHtml(fmtTime(d.lastError.at))}): ${escapeHtml(d.lastError.error)}</strong>` : '';
+  return `${days} days of orders, from ${src}${err}`;
+}
+function openMfgProduct_(key) {
+  const p = (mfgData.products || []).find(x => x.key === key);
+  if (!p) return;
+  const dd = (mfgData && mfgData.demand) || {};
+  mfgModal_(p.product, `In stock ${mfgQty_(p.inStock)} · orders waiting ${mfgQty_(p.needed)} · ${p.cover === null ? 'no sales' : mfgQty_(p.cover) + ' days of stock'} · make ${p.suggest > 0 ? mfgQty_(p.suggest) : 'nothing'}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by : ''}`,
+    `<div class="impact-verdict same" style="margin-top:4px;">Minimum <strong>${mfgQty_(p.minStock)}</strong> ${p.minSource === 'set' ? '(set by a manager)' : '(automatic)'}.
+      Automatic = ${mfgQty_(p.sold)} sold in ${dd.windowDays || 28} days ÷ ${dd.windowDays || 28} × ${dd.minDays || 14} days = <strong>${mfgQty_(p.autoMin)}</strong>
+      <span class="prep-meta">(${mfgDemandText_()})</span></div>
+    <h3 style="margin:8px 0 4px;font-size:15px;">Batches in stock</h3>
+    ${p.batches.length ? `<table class="prep-table"><tr><th>Batch</th><th class="num">Left</th><th>Best before</th></tr>${p.batches.map(b => `<tr data-mfg-batch2="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td>${escapeHtml(b.batchNo)}</td><td class="num">${mfgQty_(b.remaining)}</td><td>${escapeHtml(mfgDate_(b.bestBefore))}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None.</p>'}
+    <h3 style="margin:14px 0 4px;font-size:15px;">Orders waiting to be packed</h3>
+    ${p.neededOrders.length ? `<table class="prep-table"><tr><th>Invoice</th><th>Customer</th><th>Deliver</th><th class="num">Qty</th></tr>${p.neededOrders.map(o => `<tr><td>${escapeHtml(o.sageRef)}</td><td>${escapeHtml(o.customerName || '')}</td><td>${escapeHtml(mfgDate_(o.deliveryDate))}</td><td class="num">${mfgQty_(o.qty)}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None.</p>'}
+    ${mfgCanManage_() ? `<h3 style="margin:14px 0 4px;font-size:15px;">Settings</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+        <label class="prep-meta">Override minimum (empty = automatic ${mfgQty_(p.autoMin)})<br><input type="number" min="0" step="any" id="mfg-min" value="${p.minOverride === null || p.minOverride === undefined ? '' : p.minOverride}" placeholder="${mfgQty_(p.autoMin)}" style="width:120px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+        <label class="prep-meta">Run size (made per run; empty = any amount)<br><input type="number" min="1" step="any" id="mfg-run" value="${p.runSize || ''}" style="width:120px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+        <label class="prep-meta">Shelf life (days)<br><input type="number" min="1" step="1" id="mfg-shelf" value="${p.shelfLifeDays === null ? '' : p.shelfLifeDays}" placeholder="365" style="width:120px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+        <label class="prep-meta">Bulk fruit (empty = from the name${p.fruit ? ': ' + escapeHtml(p.fruit) : ''})<br><input type="text" id="mfg-fruit" value="${escapeHtml(p.fruitSet || '')}" style="width:150px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+        <label class="prep-meta">Kg per pack${p.packKg ? ' (' + mfgQty_(p.packKg) + ')' : ''}<br><input type="number" min="0" step="any" id="mfg-packkg" value="${p.packKgSet || ''}" style="width:100px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+        <button class="btn-primary" id="mfg-save-product">Save</button>
+      </div>
+      <label class="prep-meta" style="display:block;margin-top:10px;"><input type="checkbox" id="mfg-stock-item" checked> This is a stock item (untick for delivery charges, services etc. - it then leaves this list and is never taken off stock)</label>` : ''}
+    <button class="btn-secondary" id="mfg-log-this" style="margin-top:14px;width:100%;">+ Log a batch of ${escapeHtml(p.product)}</button>`);
+  document.querySelectorAll('[data-mfg-batch2]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-mfg-batch2')));
+  document.getElementById('mfg-log-this').onclick = () => openMfgLogBatch_(p.product, p.suggest || '');
+  const save = document.getElementById('mfg-save-product');
+  if (save) save.onclick = () => {
+    save.disabled = true;
+    apiPost('blendidSaveProduct', { product: p.product, minStock: document.getElementById('mfg-min').value.trim(), shelfLifeDays: document.getElementById('mfg-shelf').value.trim(), runSize: document.getElementById('mfg-run').value.trim(), active: document.getElementById('mfg-stock-item').checked, fruit: document.getElementById('mfg-fruit').value.trim(), packKg: document.getElementById('mfg-packkg').value.trim() }, { loadingLabel: 'Saving…' })
+      .then(d => { mfgData = d; renderMfg_(); mfgCloseModal_(); }).catch(err => { alert(err.message); save.disabled = false; });
+  };
+}
+function openMfgLogBatch_(product, qty) {
+  const names = (mfgData && mfgData.products || []).map(p => p.product);
+  mfgModal_('Log a batch', 'A batch that has been made and is in the freezer. It gets a batch number and goes into stock.',
+    `<datalist id="mfg-product-list">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+    <div class="field"><label>Product (as on the Sage invoice)</label><input type="text" id="mfg-new-product" list="mfg-product-list" value="${escapeHtml(product || '')}" placeholder="e.g. Tropic Glo 350ml"></div>
+    <div class="field"><label>How many were made</label><input type="number" id="mfg-new-qty" min="1" step="any" inputmode="decimal" value="${qty ? escapeHtml(String(qty)) : ''}"></div>
+    <div class="field"><label>Best before (leave empty to use the product's shelf life)</label><input type="date" id="mfg-new-bb"></div>
+    <div class="field"><label>Notes (optional)</label><input type="text" id="mfg-new-notes"></div>
+    <button class="btn-primary" id="mfg-new-save" style="width:100%;">Save batch</button>`);
+  document.getElementById('mfg-new-save').onclick = () => {
+    const btn = document.getElementById('mfg-new-save');
+    btn.disabled = true;
+    apiPost('blendidLogBatch', { product: document.getElementById('mfg-new-product').value.trim(), qty: document.getElementById('mfg-new-qty').value.trim(),
+      bestBefore: document.getElementById('mfg-new-bb').value, notes: document.getElementById('mfg-new-notes').value.trim() }, { loadingLabel: 'Saving batch…' })
+      .then(b => {
+        mfgCloseModal_();
+        const bk = b.bulk && !b.bulk.notStarted && !b.bulk.error && b.bulk.kg ? '\n\nBulk ' + b.bulk.fruit + ': ' + mfgKg_(b.bulk.kg) + ' taken from the freezer room' + (b.bulk.lots.length ? ' (lot ' + b.bulk.lots.map(l => l.lotNo).join(', ') + ')' : '') + (b.bulk.shortKg ? '. ' + mfgKg_(b.bulk.shortKg) + ' of it is NOT on record - tell a manager (freezer room count / move pallets).' : '.') : '';
+        alert('Saved: batch ' + b.batchNo + ' - ' + mfgQty_(b.qty) + ' x ' + b.product + ', best before ' + mfgDate_(b.bestBefore) + '. Write this batch number on the stock.' + bk); loadMfg_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openMfgBatch_(batchNo) {
+  apiGet('getBlendidBatch', { batchNo: batchNo }, { loadingLabel: 'Loading batch…' }).then(d => {
+    const b = d.batch;
+    mfgModal_('Batch ' + b.batchNo, `${b.product} · made ${mfgQty_(b.qty)}${b.madeAt ? ' on ' + fmtTime(b.madeAt) : ''}${b.madeBy ? ' by ' + b.madeBy : ''} · best before ${mfgDate_(b.bestBefore)} · ${mfgQty_(b.remaining)} left`,
+      `${(d.lots || []).length ? `<h3 style="margin:8px 0 4px;font-size:15px;">Packed from bulk</h3><table class="prep-table"><tr><th>Lot</th><th>Farm</th><th class="num">Kg</th></tr>${d.lots.map(l => `<tr><td>${l.lotNo ? `<a href="#" data-mfg-batchlot="${escapeHtml(l.lotNo)}">${escapeHtml(l.lotNo)}</a>` : '<span style="color:var(--crit);">no bulk on record</span>'}</td><td>${escapeHtml(l.farm)}${l.farmLotRef ? ' (' + escapeHtml(l.farmLotRef) + ')' : ''}${l.receivedOn ? `<br><span class="prep-meta">in ${escapeHtml(mfgDate_(l.receivedOn))}</span>` : ''}</td><td class="num">${mfgQty_(l.kg)}</td></tr>`).join('')}</table>` : ''}
+      <h3 style="margin:8px 0 4px;font-size:15px;">Went to</h3>
+      ${d.picks.length ? `<table class="prep-table"><tr><th>Customer</th><th>Invoice</th><th class="num">Qty</th><th>Picked</th></tr>${d.picks.map(p => `<tr><td>${escapeHtml(p.customerName)}</td><td>${escapeHtml(p.sageRef)}</td><td class="num">${mfgQty_(p.qty)}</td><td>${p.pickedAt ? fmtTime(p.pickedAt) : ''}${p.pickedBy ? ' · ' + escapeHtml(p.pickedBy) : ''}</td></tr>`).join('')}</table>` : '<p class="prep-meta">Not picked for any order yet.</p>'}
+      ${d.adjustments.length ? `<h3 style="margin:14px 0 4px;font-size:15px;">Stock corrections</h3><table class="prep-table"><tr><th>When</th><th>By</th><th class="num">Change</th><th>Why</th></tr>${d.adjustments.map(a => `<tr><td>${a.at ? fmtTime(a.at) : ''}</td><td>${escapeHtml(a.by)}</td><td class="num">${a.qty > 0 ? '+' : ''}${mfgQty_(a.qty)}</td><td>${escapeHtml(a.reason)}</td></tr>`).join('')}</table>` : ''}
+      ${b.notes ? `<p class="prep-meta">Notes: ${escapeHtml(b.notes)}</p>` : ''}
+      ${mfgCanManage_() ? `<h3 style="margin:14px 0 4px;font-size:15px;">Correct the stock (stock-take, damaged…)</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <label class="prep-meta">Change (e.g. -3 or 2)<br><input type="number" step="any" id="mfg-adj-qty" style="width:120px;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+          <label class="prep-meta" style="flex:1;">Why<br><input type="text" id="mfg-adj-reason" placeholder="stock-take" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;"></label>
+          <button class="btn-primary" id="mfg-adj-save">Save</button>
+        </div>` : ''}`);
+    document.querySelectorAll('[data-mfg-batchlot]').forEach(a => a.onclick = (e) => { e.preventDefault(); openMfgLot_(a.getAttribute('data-mfg-batchlot')); });
+    const save = document.getElementById('mfg-adj-save');
+    if (save) save.onclick = () => {
+      save.disabled = true;
+      apiPost('blendidAdjustStock', { batchNo: b.batchNo, qty: document.getElementById('mfg-adj-qty').value.trim(), reason: document.getElementById('mfg-adj-reason').value.trim() }, { loadingLabel: 'Saving…' })
+        .then(() => { mfgCloseModal_(); loadMfg_(true); }).catch(err => { alert(err.message); save.disabled = false; });
+    };
+  }).catch(err => alert(err.message));
+}
+// Pick window: per line, batches (first expiry first) with quantities pre-filled from the server's suggestion.
+
+/* ---------------- start-up ---------------- */
+document.getElementById('login-btn').onclick = submitLogin;
+document.getElementById('login-name').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
+document.getElementById('login-pin').addEventListener('keyup', e => { if (e.key === 'Enter') submitLogin(); });
+document.getElementById('pw-new2').addEventListener('keyup', e => { if (e.key === 'Enter') submitLogin(); });
+document.getElementById('pw-change-link').onclick = (e) => {
+  e.preventDefault(); resetLoginBox_(); pwChangeWanted = true;
+  document.getElementById('login-intro').textContent = 'Change your password: type your name and CURRENT password, tap Sign in, then choose the new one.';
+};
+document.getElementById('logout-btn').onclick = () => signOut('');
+document.getElementById('admin-gear-btn').onclick = openAdmin_;
+document.getElementById('prep-info-close-btn').onclick = mfgCloseModal_;
+document.getElementById('mfg-log-btn').onclick = () => openMfgLogBatch_('');
+document.getElementById('mfg-count-btn').onclick = () => openMfgStockTake_();
+document.getElementById('mfg-refresh-btn').onclick = () => loadMfg_(true);
+document.getElementById('mfg-receive-btn').onclick = () => openMfgReceive_();
+document.getElementById('mfg-bulkcount-btn').onclick = () => openMfgBulkCount_();
+document.getElementById('mfg-usage-btn').onclick = () => openMfgUsage_();
+document.querySelectorAll('[data-mfg-tab]').forEach(b => b.onclick = () => setMfgTab_(b.getAttribute('data-mfg-tab')));
+document.getElementById('cost-refresh-btn').onclick = () => loadCost_(true);
+document.getElementById('cost-new-btn').onclick = () => { if (costData) openCostEdit_(null, false); };
+document.getElementById('cost-ing-btn').onclick = () => { if (costData) openCostIngredients_(false); };
+document.getElementById('cost-search').oninput = () => renderCost_();
+document.getElementById('cost-list').onchange = (e) => { localStorage.setItem('df_cost_list', e.target.value); renderCost_(); };
+document.getElementById('cost-sold').onchange = () => renderCost_();
+if (userToken) showApp_(); else signOut('');
+// refresh the plan every 5 minutes while the page is open and visible
+setInterval(() => { if (userToken && !document.hidden && mfgTab === 'prod') loadMfg_(false); }, 300000);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+</script>
+</body>
+</html>
