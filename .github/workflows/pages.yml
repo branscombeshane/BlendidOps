@@ -1,0 +1,38 @@
+# Publishes Blendid's own site (site/) at ops.blendid.co.za with GitHub Pages on every push to main (or Run workflow).
+# Since 28 Nov 2026 this is Blendid's OWN site (Shane: "separate Blendid completely") - it no longer copies the
+# Daily Fruit site. It talks only to the Blendid Manufacturing app. Never put server code, settings or keys here.
+# One-time setting (already done): Settings > Pages > Source = GitHub Actions; custom domain ops.blendid.co.za; HTTPS.
+name: Publish site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare
+        run: |
+          test -f site/index.html || { echo "::error::site/index.html missing"; exit 1; }
+          printf 'ops.blendid.co.za' > site/CNAME
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
