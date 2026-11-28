@@ -734,9 +734,9 @@
 
 <div id="mfg-view" class="hidden">
   <div style="display:flex;gap:8px;margin-bottom:14px;" id="mfg-tabs">
-    <button class="btn-primary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
+    <button class="btn-primary" data-mfg-tab="orders" style="text-transform:none;letter-spacing:normal;">Orders <span id="ord-tab-count"></span></button>
+    <button class="btn-secondary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
     <button class="btn-secondary" data-mfg-tab="cost" style="text-transform:none;letter-spacing:normal;">Recipes &amp; costing</button>
-    <button class="btn-secondary" data-mfg-tab="orders" style="text-transform:none;letter-spacing:normal;">Orders <span id="ord-tab-count"></span></button>
   </div>
   <!-- 28 Nov 2026: order board (server Orders.gs) - orders imported by the Packing app, slips printed here -->
   <div id="mfg-orders" class="hidden">
@@ -746,6 +746,7 @@
         <button class="btn-secondary" id="ord-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
       </span>
     </div>
+    <div id="ord-source" class="prep-meta" style="margin:-4px 0 10px;"></div>
     <div id="ord-toprint"></div>
     <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Printed today</span> <span class="count" id="ord-printed-count">0</span>
       <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
@@ -1295,11 +1296,11 @@ function openMfgUsage_() {
 }
 // 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
 // goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
-let mfgTab = ['cost', 'orders'].indexOf(localStorage.getItem('df_mfg_tab')) >= 0 ? localStorage.getItem('df_mfg_tab') : 'prod', costData = null, costLoading = false;
+let mfgTab = ['cost', 'prod', 'orders'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
 const costR_ = n => n === null || n === undefined ? '-' : 'R' + (Math.round(Number(n) * 100) / 100).toFixed(2);
 const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-weight:800;${g < 40 ? 'color:var(--crit);' : g < 55 ? 'color:var(--warn);' : 'color:var(--green);'}">${mfgQty_(g)}%</span>`;
 function setMfgTab_(t) {
-  mfgTab = t; localStorage.setItem('df_mfg_tab', t);
+  mfgTab = t; localStorage.setItem('bl_tab', t);
   document.getElementById('mfg-prod').classList.toggle('hidden', t !== 'prod');
   document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
   document.getElementById('mfg-orders').classList.toggle('hidden', t !== 'orders');
@@ -1748,8 +1749,29 @@ function ordCardHtml_(o, printed) {
     <button class="${printed ? 'btn-secondary' : 'assign-btn'}" data-ord-print="${escapeHtml(o.orderId)}">${printed ? '🖨 Reprint' : '🖨 Print slip'}</button>
   </div>`;
 }
+function renderOrderSource_() {
+  const s = ordData.source || {}, el = document.getElementById('ord-source');
+  const st = s.status, can = userRole === 'Admin';
+  const last = st ? `last check ${fmtTime(st.at)}${st.ok ? '' : ` - <span style="color:var(--crit);">problem: ${escapeHtml((st.errors || []).join('; ') || 'not finished')}</span>`}` : 'not run yet';
+  const c = s.check;
+  const cmp = !c ? '' : c.error ? ` Compare failed: ${escapeHtml(c.error)}.` : c.match
+    ? ` <span style="color:var(--green);font-weight:700;">Same ${c.orders} orders (today on) as the Packing app ✓</span>`
+    : ` <span style="color:var(--warn);font-weight:700;">Differences with the Packing app (today on):</span> ${[c.onlyPacking.length ? 'only in Packing: ' + c.onlyPacking.map(escapeHtml).join(', ') : '', c.onlySage.length ? 'only from Sage: ' + c.onlySage.map(escapeHtml).join(', ') : '', c.differ.length ? 'lines differ: ' + c.differ.map(escapeHtml).join(', ') : ''].filter(Boolean).join(' · ')}.`;
+  el.innerHTML = s.fromSage
+    ? `Orders come <strong>straight from Sage</strong> (Blendid's own import, every 10 minutes) - ${last}.${can ? ' <a href="#" id="ord-src-switch" data-src="packing">Switch back to the Packing app</a>' : ''}`
+    : !s.connected ? `Orders come from the Packing app's Sage import. Blendid's own Sage connection is not set up yet.`
+    : `Orders come from the Packing app. Blendid's own Sage import runs alongside - ${last}.${cmp}${can ? ' <a href="#" id="ord-src-switch" data-src="sage">Take orders straight from Sage</a>' : ''}`;
+  const sw = document.getElementById('ord-src-switch');
+  if (sw) sw.onclick = (e) => {
+    e.preventDefault();
+    const to = sw.getAttribute('data-src');
+    if (!confirm(to === 'sage' ? 'Take Blendid orders straight from Sage from now on? (Slips already printed stay printed.)' : 'Go back to the Packing app\'s orders?')) return;
+    apiPost('blendidSetOrdersSource', { source: to }, { loadingLabel: 'Switching…' }).then(() => { ordData = null; loadOrders_(true); }).catch(err => alert(err.message));
+  };
+}
 function renderOrders_() {
   if (!ordData) return;
+  renderOrderSource_();
   const q = document.getElementById('ord-search').value.trim().toLowerCase();
   const match = o => !q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q);
   const tp = ordData.toPrint.filter(match), pr = ordData.printed.filter(match);
