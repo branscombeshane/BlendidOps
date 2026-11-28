@@ -795,10 +795,22 @@
     </span>
   </div>
   <div class="prep-stats" id="mfg-stats"></div>
+  <!-- 28 Nov 2026 (Shane: page too long): one part at a time -->
+  <div id="prod-subtabs" style="display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 4px;border-bottom:2px solid var(--line);padding-bottom:8px;">
+    <button class="btn-secondary" style="text-transform:none;letter-spacing:normal;padding:7px 14px;font-size:14px;" data-prod-sec="shift">What to make, per shift <span id="mfg-sched-count2"></span></button>
+    <button class="btn-secondary" style="text-transform:none;letter-spacing:normal;padding:7px 14px;font-size:14px;" data-prod-sec="products">Stock per product</button>
+    <button class="btn-secondary" style="text-transform:none;letter-spacing:normal;padding:7px 14px;font-size:14px;" data-prod-sec="bulk">Bulk fruit <span id="mfg-bulk-flag"></span></button>
+    <button class="btn-secondary" style="text-transform:none;letter-spacing:normal;padding:7px 14px;font-size:14px;" data-prod-sec="batches">Recent batches</button>
+  </div>
+  <div data-prod-part="shift">
   <div class="section-heading" style="margin-top:18px;">What to make, per shift <span class="count" id="mfg-sched-count"></span></div>
   <div id="mfg-schedule"></div>
+  </div>
+  <div data-prod-part="products">
   <div class="section-heading" style="margin-top:22px;">Stock per product</div>
   <div id="mfg-planner"></div>
+  </div>
+  <div data-prod-part="bulk">
   <div class="section-heading" style="margin-top:22px;">Bulk fruit
     <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;" id="mfg-bulk-btns">
       <button class="btn-primary" id="mfg-receive-btn" style="text-transform:none;letter-spacing:normal;">+ Receive bulk</button>
@@ -807,8 +819,11 @@
     </span>
   </div>
   <div id="mfg-bulk"></div>
+  </div>
+  <div data-prod-part="batches">
   <div class="section-heading" style="margin-top:22px;">Recent batches</div>
   <div id="mfg-batches"></div>
+  </div>
   </div>
 </div>
 
@@ -1134,7 +1149,7 @@ function renderMfg_() {
   document.querySelectorAll('[data-mfg-filter]').forEach(el => el.onclick = () => {
     const k = el.getAttribute('data-mfg-filter');
     if (k === 'pick') { setBoardView('packing'); return; }
-    mfgFilter = mfgFilter === k ? '' : k; renderMfg_();
+    mfgFilter = mfgFilter === k ? '' : k; setProdSec_('products'); renderMfg_();
   });
   document.querySelectorAll('[data-mfg-make]').forEach(btn => btn.onclick = (e) => {
     e.stopPropagation();
@@ -1156,6 +1171,7 @@ function renderMfg_() {
   document.querySelectorAll('[data-mfg-batch]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-mfg-batch')));
   renderMfgSchedule_();
   renderMfgBulk_();
+  prodSecBadges_();
 }
 // 28 Nov 2026: BULK FRUIT (server: Bulk.gs). Farm lots -> off-site cold store (pallets) -> freezer room (kg) -> packed into
 // the Frozen products (oldest lot first, + packing loss %). Receive / move / counts = managers.
@@ -1954,6 +1970,24 @@ function stockPrint_() {
   setTimeout(() => window.print(), 150);
 }
 
+/* ---------------- Production sub-tabs (28 Nov 2026) ---------------- */
+let prodSec = ['shift', 'products', 'bulk', 'batches'].indexOf(localStorage.getItem('bl_prod_sec')) >= 0 ? localStorage.getItem('bl_prod_sec') : 'shift';
+function setProdSec_(k) {
+  prodSec = k; localStorage.setItem('bl_prod_sec', k);
+  document.querySelectorAll('[data-prod-part]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-prod-part') !== k));
+  document.querySelectorAll('[data-prod-sec]').forEach(b => {
+    const on = b.getAttribute('data-prod-sec') === k;
+    b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on);
+  });
+}
+function prodSecBadges_() {
+  const c = document.getElementById('mfg-sched-count').textContent;
+  document.getElementById('mfg-sched-count2').textContent = c ? '(' + c + ')' : '';
+  const B = (mfgData && mfgData.bulk) || {};
+  const warn = (B.fruits || []).filter(f => f.status === 'buy' || f.status === 'move').length;
+  document.getElementById('mfg-bulk-flag').innerHTML = warn ? `<span style="color:var(--crit);font-weight:800;">⚠ ${warn}</span>` : '';
+}
+
 /* ---------------- start-up ---------------- */
 document.getElementById('login-btn').onclick = submitLogin;
 document.getElementById('login-name').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
@@ -1973,6 +2007,8 @@ document.getElementById('mfg-receive-btn').onclick = () => openMfgReceive_();
 document.getElementById('mfg-bulkcount-btn').onclick = () => openMfgBulkCount_();
 document.getElementById('mfg-usage-btn').onclick = () => openMfgUsage_();
 document.querySelectorAll('[data-mfg-tab]').forEach(b => b.onclick = () => setMfgTab_(b.getAttribute('data-mfg-tab')));
+document.querySelectorAll('[data-prod-sec]').forEach(b => b.onclick = () => setProdSec_(b.getAttribute('data-prod-sec')));
+setProdSec_(prodSec);
 document.getElementById('cost-refresh-btn').onclick = () => loadCost_(true);
 document.getElementById('cost-new-btn').onclick = () => { if (costData) openCostEdit_(null, false); };
 document.getElementById('cost-ing-btn').onclick = () => { if (costData) openCostIngredients_(false); };
