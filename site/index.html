@@ -933,9 +933,9 @@ function startSession_(d) {
   document.getElementById('login-pin').value = '';
   document.getElementById('lock-screen').classList.add('hidden');
   const shifts = d.shiftNames || [];
-  if (!shifts.length) { selectLoginShift(''); return; }
-  document.getElementById('shift-select-grid').innerHTML = shifts.map(s => `<button class="packer-tile" data-shift="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('') +
-    (userRole !== 'Factory Floor' ? `<button class="packer-tile" data-shift="">No shift (manager)</button>` : '');
+  // Shane 28 Nov 2026: Production Managers and Admins don't pick a shift - only the floor does.
+  if (!shifts.length || userRole !== 'Factory Floor') { selectLoginShift(''); return; }
+  document.getElementById('shift-select-grid').innerHTML = shifts.map(s => `<button class="packer-tile" data-shift="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('');
   document.querySelectorAll('#shift-select-grid [data-shift]').forEach(b => b.onclick = () => selectLoginShift(b.getAttribute('data-shift')));
   document.getElementById('shift-select-screen').classList.remove('hidden');
 }
