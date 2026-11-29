@@ -1399,6 +1399,17 @@ function loadCost_(manual) {
     .catch(err => { document.getElementById('cost-body').innerHTML = '<p class="prep-meta">Could not load recipes: ' + escapeHtml(err.message) + '</p>'; })
     .finally(() => { costLoading = false; });
 }
+// 29 Nov 2026: VAT. Prices excl. VAT; costing + GP on excl.; incl. shown alongside. Frozen = zero-rated.
+function costVatLabel_(pct, why) {
+  return pct === 0 ? 'Zero-rated (0%)' + (why === 'frozen' ? ' - Frozen' : '') : mfgQty_(pct) + '% VAT' + (why === 'set' ? '' : '');
+}
+function costVatSelect_(id, setPct, autoLabel) {
+  const std = costData.vatPct;
+  const v = setPct === null || setPct === undefined ? '' : String(setPct);
+  const opts = [['', 'Automatic' + (autoLabel ? ' (' + autoLabel + ')' : '')], [String(std), mfgQty_(std) + '% standard'], ['0', '0% zero-rated']];
+  if (v !== '' && !opts.some(o => o[0] === v)) opts.push([v, mfgQty_(Number(v)) + '%']);
+  return `<select id="${id}" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;">${opts.map(o => `<option value="${o[0]}" ${o[0] === v ? 'selected' : ''}>${escapeHtml(o[1])}</option>`).join('')}</select>`;
+}
 function renderCost_() {
   if (!costData) return;
   const money = costData.withMoney, can = mfgCanManage_();
@@ -1416,14 +1427,14 @@ function renderCost_() {
   document.getElementById('cost-count').textContent = rows.length + ' of ' + costData.recipes.length;
   const priceOf = r => { const ps = r.prices.filter(p => !list || p.priceList === list).filter(p => p.price !== null && p.price !== undefined); return ps; };
   const noPrice = costData.ingredients.filter(i => money && i.pricePerKg === null && i.usedIn);
-  let html = money ? `<p class="prep-meta">Cost = ingredients × (1 + <strong>${mfgQty_(costData.upliftPct)}%</strong>)${can ? ' (<a href="#" id="cost-uplift">change</a>)' : ''} + packaging, as in the BLENDID worksheet (×1.1). GP = (price − cost) ÷ price.${noPrice.length ? ` <span style="color:var(--crit);">${noPrice.length} ingredient${noPrice.length === 1 ? ' has' : 's have'} no price - those recipes cost too low (marked ⚠). <a href="#" id="cost-noprice">Show them</a>.</span>` : ''}</p>` : '';
+  let html = money ? `<p class="prep-meta">Cost = ingredients × (1 + <strong>${mfgQty_(costData.upliftPct)}%</strong>)${can ? ' (<a href="#" id="cost-uplift">change</a>)' : ''} + packaging, as in the BLENDID worksheet (×1.1). GP = (price − cost) ÷ price. All prices and costs <strong>excl. VAT</strong> (VAT on ingredients is claimed back); smoothies ${mfgQty_(costData.vatPct)}%${can ? ' (<a href="#" id="cost-vat">change</a>)' : ''}, Frozen products zero-rated.${noPrice.length ? ` <span style="color:var(--crit);">${noPrice.length} ingredient${noPrice.length === 1 ? ' has' : 's have'} no price - those recipes cost too low (marked ⚠). <a href="#" id="cost-noprice">Show them</a>.</span>` : ''}</p>` : '';
   html += !rows.length ? '<p class="prep-meta">No recipes match.</p>' : `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Recipe</th><th>Size</th><th>Sage product</th><th class="num">Kg</th>${money ? '<th class="num">Cost</th><th class="num">Price</th><th class="num">GP</th>' : '<th>Price lists</th>'}</tr>
     ${rows.map(r => { const ps = priceOf(r); return `<tr data-cost-recipe="${escapeHtml(r.id)}" style="cursor:pointer;${r.active ? '' : 'opacity:.5;'}">
-      <td><strong>${escapeHtml(r.name)}</strong>${r.missing && r.missing.length && money ? ' <span title="Missing prices: ' + escapeHtml(r.missing.join(', ')) + '" style="color:var(--crit);">⚠</span>' : ''}<br><span class="prep-meta">${escapeHtml(r.id)} · ${escapeHtml(r.source)}${r.active ? '' : ' · not in use'}</span></td>
+      <td><strong>${escapeHtml(r.name)}</strong>${r.missing && r.missing.length && money ? ' <span title="Missing prices: ' + escapeHtml(r.missing.join(', ')) + '" style="color:var(--crit);">⚠</span>' : ''}<br><span class="prep-meta">${escapeHtml(r.id)} · ${escapeHtml(r.source)}${r.active ? '' : ' · not in use'}${r.vatPct === 0 ? ' · <strong style="color:#8a6d2e;">0% VAT</strong>' : ''}</span></td>
       <td>${escapeHtml(r.size || '')}</td>
       <td>${r.products.length ? r.products.map(p => escapeHtml(p.product) + (p.soldPerWeek ? ` <span class="prep-meta">${mfgQty_(p.soldPerWeek)}/wk</span>` : '')).join('<br>') : '<span class="prep-meta">-</span>'}</td>
       <td class="num">${mfgQty_(r.kg)}</td>
-      ${money ? `<td class="num">${costR_(r.cost)}</td><td class="num">${ps.length ? ps.map(p => costR_(p.price) + (list ? '' : `<br><span class="prep-meta">${escapeHtml(p.priceList)}</span>`)).slice(0, list ? 1 : 3).join('<br>') + (!list && ps.length > 3 ? `<br><span class="prep-meta">+${ps.length - 3} more</span>` : '') : '-'}</td>
+      ${money ? `<td class="num">${costR_(r.cost)}</td><td class="num">${ps.length ? ps.map(p => costR_(p.price) + (list ? `<br><span class="prep-meta">${costR_(p.priceIncl)} incl</span>` : `<br><span class="prep-meta">${escapeHtml(p.priceList)}</span>`)).slice(0, list ? 1 : 3).join('<br>') + (!list && ps.length > 3 ? `<br><span class="prep-meta">+${ps.length - 3} more</span>` : '') : '-'}</td>
         <td class="num">${ps.length ? (list ? costGp_(ps[0].gp) : costGp_(Math.min(...ps.map(p => p.gp)))  + (ps.length > 1 ? `<br><span class="prep-meta">lowest</span>` : '')) : '-'}</td>`
         : `<td class="prep-meta">${r.prices.map(p => escapeHtml(p.priceList)).join(', ')}</td>`}</tr>`; }).join('')}</table></div>`;
   document.getElementById('cost-body').innerHTML = html;
@@ -1434,6 +1445,13 @@ function renderCost_() {
     const v = prompt('% added on top of the ingredient cost (waste, labour...). The worksheet uses 10. Empty = 10.', String(costData.upliftPct));
     if (v === null) return;
     apiPost('blendidSaveCostSettings', { upliftPct: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCost_(true)).catch(err => alert(err.message));
+  };
+  const vt = document.getElementById('cost-vat');
+  if (vt) vt.onclick = (e) => {
+    e.preventDefault();
+    const v = prompt('Standard VAT rate % (South Africa: 15). Zero-rated recipes and ingredients stay 0. Empty = 15.', String(costData.vatPct));
+    if (v === null) return;
+    apiPost('blendidSaveCostSettings', { vatPct: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCost_(true)).catch(err => alert(err.message));
   };
   const np = document.getElementById('cost-noprice');
   if (np) np.onclick = (e) => { e.preventDefault(); openCostIngredients_(true); };
@@ -1452,7 +1470,8 @@ function openCostRecipe_(id) {
     <div id="cost-lines">${body(1)}</div>
     ${money ? `<div class="impact-verdict same" style="margin-top:10px;">Cost <strong>${costR_(r.cost)}</strong> = ${costR_(r.ingredientCost)} ingredients × ${mfgQty_(1 + costData.upliftPct / 100)}${r.packaging ? ' + ' + costR_(r.packaging) + ' packaging' : ''}${r.missing.length ? `<br><span style="color:var(--crit);">Missing prices: ${escapeHtml(r.missing.join(', '))} - cost too low.</span>` : ''}</div>
       <h3 style="margin:14px 0 4px;font-size:15px;">Price lists</h3>
-      ${r.prices.length ? `<table class="prep-table"><tr><th>Price list</th><th class="num">Price</th><th class="num">GP</th><th class="num">Profit each</th></tr>${r.prices.map(p => `<tr><td>${escapeHtml(p.priceList)}</td><td class="num">${costR_(p.price)}</td><td class="num">${costGp_(p.gp)}</td><td class="num">${p.price ? costR_(p.price - r.cost) : '-'}</td></tr>`).join('')}</table>` : '<p class="prep-meta">On no price list.</p>'}` : ''}
+      <div class="prep-meta" id="cost-vat-line">VAT: <strong>${escapeHtml(costVatLabel_(r.vatPct, r.vatWhy))}</strong>${r.vatWhy === 'set' ? ' (set on this recipe)' : r.vatWhy === 'frozen' ? '' : ' (standard)'} · prices and cost excl. VAT</div>
+      ${r.prices.length ? `<table class="prep-table"><tr><th>Price list</th><th class="num">Price excl</th><th class="num">Incl VAT</th><th class="num">GP</th><th class="num">Profit each</th></tr>${r.prices.map(p => `<tr><td>${escapeHtml(p.priceList)}</td><td class="num">${costR_(p.price)}</td><td class="num">${p.priceIncl === null || p.priceIncl === undefined ? '-' : costR_(p.priceIncl)}</td><td class="num">${costGp_(p.gp)}</td><td class="num">${p.price ? costR_(p.price - r.cost) : '-'}</td></tr>`).join('')}</table>` : '<p class="prep-meta">On no price list.</p>'}` : ''}
     <h3 style="margin:14px 0 4px;font-size:15px;">Sage product</h3>
     ${r.products.length ? r.products.map(p => `<div>${escapeHtml(p.product)}${p.soldPerWeek ? ` <span class="prep-meta">· about ${mfgQty_(p.soldPerWeek)} a week</span>` : ''}</div>`).join('') : '<p class="prep-meta">Not tied to a Sage product.</p>'}
     ${r.notes ? `<p class="prep-meta">Notes: ${escapeHtml(r.notes)}</p>` : ''}
@@ -1463,13 +1482,13 @@ function openCostRecipe_(id) {
 }
 function openCostEdit_(r, copy) {
   const isNew = !r || copy;
-  r = r || { name: '', size: '350ml', active: true, packaging: null, notes: '', lines: [], prices: [], products: [] };
+  r = r || { name: '', size: '350ml', active: true, packaging: null, notes: '', lines: [], prices: [], products: [], vatSet: false };
   const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
   const lineRow = l => `<tr class="ce-line"><td><input class="ce-ing" list="ce-ing-list" value="${escapeHtml(l.ingredient || '')}" style="width:100%;${inp}"></td>
     <td><input class="ce-kg" type="number" min="0" step="any" inputmode="decimal" value="${l.kg ? Math.round(l.kg * 1000 * 1000) / 1000 : ''}" style="width:80px;${inp}"></td>
     <td><select class="ce-part" style="${inp}"><option value="">Main</option><option ${l.part === 'Powerball' ? 'selected' : ''}>Powerball</option></select></td>
     <td class="num ce-rkg prep-meta"></td><td class="num ce-cost" style="font-weight:700;"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
-  const priceRow = p => `<tr class="ce-price"><td><input class="ce-pl" list="ce-pl-list" value="${escapeHtml(p.priceList || '')}" style="width:100%;${inp}"></td><td><input class="ce-pr" type="number" min="0" step="any" value="${p.price === null || p.price === undefined ? '' : p.price}" style="width:90px;${inp}"></td><td class="num ce-gp"></td><td class="num ce-profit"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
+  const priceRow = p => `<tr class="ce-price"><td><input class="ce-pl" list="ce-pl-list" value="${escapeHtml(p.priceList || '')}" style="width:100%;${inp}"></td><td><input class="ce-pr" type="number" min="0" step="any" value="${p.price === null || p.price === undefined ? '' : p.price}" style="width:90px;${inp}"></td><td class="num ce-incl prep-meta"></td><td class="num ce-gp"></td><td class="num ce-profit"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
   const prodRow = p => `<tr class="ce-prod"><td><input class="ce-pd" list="ce-pd-list" value="${escapeHtml(p || '')}" style="width:100%;${inp}"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
   mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.',
     `<datalist id="ce-ing-list">${costData.ingredients.map(i => `<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
@@ -1479,6 +1498,7 @@ function openCostEdit_(r, copy) {
       <div class="field" style="flex:2;min-width:200px;"><label>Name</label><input type="text" id="ce-name" value="${escapeHtml(copy ? r.name + ' (copy)' : r.name)}"></div>
       <div class="field" style="flex:1;min-width:90px;"><label>Size</label><input type="text" id="ce-size" value="${escapeHtml(r.size || '')}" placeholder="350ml"></div>
       <div class="field" style="flex:1;min-width:110px;"><label>Packaging (R each)</label><input type="number" min="0" step="any" id="ce-pack" value="${r.packaging === null || r.packaging === undefined ? '' : r.packaging}"></div>
+      <div class="field" style="flex:1;min-width:170px;"><label>VAT on the selling price</label>${costVatSelect_('ce-vat', r.vatSet ? r.vatPct : null, '')}</div>
     </div>
     <h3 style="margin:8px 0 4px;font-size:15px;">Ingredients (grams in one)</h3>
     <table class="prep-table" id="ce-lines"><tr><th>Ingredient</th><th>Grams</th><th>Part</th><th class="num">R/kg</th><th class="num">Cost</th><th></th></tr>${(r.lines.length ? r.lines : [{}]).map(lineRow).join('')}</table>
@@ -1489,12 +1509,13 @@ function openCostEdit_(r, copy) {
       <div style="font-weight:800;margin-bottom:6px;">Customer's price limit</div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
         <label class="prep-meta">Price R<br><input type="number" min="0" step="any" id="ce-target-price" style="width:100px;${inp}"></label>
+        <label class="prep-meta" style="padding-bottom:8px;"><input type="checkbox" id="ce-target-incl" ${localStorage.getItem('bl_target_incl') === '1' ? 'checked' : ''}> price includes VAT</label>
         <label class="prep-meta">GP you want %<br><input type="number" min="0" max="99" step="any" id="ce-target-gp" value="${localStorage.getItem('bl_target_gp') || 60}" style="width:90px;${inp}"></label>
         <div id="ce-target-out" style="flex:1;min-width:220px;font-size:14px;"></div>
       </div>
     </div>
     <h3 style="margin:14px 0 4px;font-size:15px;">Price lists</h3>
-    <table class="prep-table" id="ce-prices"><tr><th>Price list (customer)</th><th>Price R</th><th class="num">GP</th><th class="num">Profit each</th><th></th></tr>${r.prices.map(priceRow).join('')}</table>
+    <table class="prep-table" id="ce-prices"><tr><th>Price list (customer)</th><th>Price R excl VAT</th><th class="num">Incl VAT</th><th class="num">GP</th><th class="num">Profit each</th><th></th></tr>${r.prices.map(priceRow).join('')}</table>
     <button class="btn-secondary" id="ce-add-price" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ price list</button>
     <h3 style="margin:14px 0 4px;font-size:15px;">Sage product(s) made with this recipe</h3>
     <table class="prep-table" id="ce-prods">${(copy ? [] : r.products.map(p => p.product)).map(prodRow).join('')}</table>
@@ -1522,19 +1543,30 @@ function openCostEdit_(r, copy) {
     const cost = ic * (1 + up / 100) + pack;
     document.getElementById('ce-costbox').innerHTML = `Cost each <strong>${costR_(cost)}</strong> = ${costR_(ic)} ingredients × ${mfgQty_(1 + up / 100)}${pack ? ' + ' + costR_(pack) + ' packaging' : ''}` +
       (missing.length ? `<br><span style="color:var(--crit);">No price for: ${escapeHtml(missing.join(', '))} - cost too low.</span>` : '');
+    // VAT: chosen, else automatic (Frozen name or only Frozen Sage products = 0%, else standard)
+    const nm = document.getElementById('ce-name').value, prods = [...document.querySelectorAll('.ce-pd')].map(i => i.value.trim()).filter(Boolean);
+    const frozen = /^\s*frozen\b/i.test(nm) || (prods.length > 0 && prods.every(x => /^\s*frozen\b/i.test(x)));
+    const autoVat = frozen ? 0 : costData.vatPct;
+    const vsel = document.getElementById('ce-vat');
+    vsel.options[0].text = 'Automatic (' + (frozen ? '0% - Frozen' : mfgQty_(autoVat) + '%') + ')';
+    const vat = vsel.value === '' ? autoVat : Number(vsel.value);
     document.querySelectorAll('.ce-price').forEach(tr => {
       const pr = Number(tr.querySelector('.ce-pr').value);
+      tr.querySelector('.ce-incl').textContent = pr > 0 ? costR_(pr * (1 + vat / 100)) : '';
       tr.querySelector('.ce-gp').innerHTML = pr > 0 ? costGp_(Math.round((pr - cost) / pr * 1000) / 10) : '';
       tr.querySelector('.ce-profit').textContent = pr > 0 ? costR_(pr - cost) : '';
     });
-    const tp = Number(document.getElementById('ce-target-price').value), tg = Number(document.getElementById('ce-target-gp').value);
+    const tpTyped = Number(document.getElementById('ce-target-price').value), tg = Number(document.getElementById('ce-target-gp').value);
+    const tIncl = document.getElementById('ce-target-incl').checked;
+    const tp = tIncl ? tpTyped / (1 + vat / 100) : tpTyped;
     const out = document.getElementById('ce-target-out');
     if (!(tp > 0)) { out.innerHTML = '<span class="prep-meta">Type the customer\'s price to see the GP and what the recipe may cost.</span>'; return; }
+    const vatNote = tIncl && vat ? `${costR_(tpTyped)} incl = ${costR_(tp)} excl ${mfgQty_(vat)}% VAT. ` : '';
     const gpNow = (tp - cost) / tp * 100;
     const maxCost = tp * (1 - (tg || 0) / 100);
     const maxIng = Math.max(0, (maxCost - pack) / (1 + up / 100));
     const cut = ic - maxIng;
-    out.innerHTML = `At ${costR_(tp)}: GP ${costGp_(Math.round(gpNow * 10) / 10)}, profit ${costR_(tp - cost)} each.<br>` +
+    out.innerHTML = vatNote + `At ${costR_(tp)}: GP ${costGp_(Math.round(gpNow * 10) / 10)}, profit ${costR_(tp - cost)} each.<br>` +
       (tg > 0 ? (cut > 0.005
         ? `<span style="color:var(--crit);font-weight:700;">For ${mfgQty_(tg)}% GP the ingredients may cost ${costR_(maxIng)} - take ${costR_(cut)} (${mfgQty_(Math.round(cut / ic * 1000) / 10)}%) out.</span>`
         : `<span style="color:var(--green);font-weight:700;">Meets ${mfgQty_(tg)}% GP - ${costR_(-cut)} of ingredient room left.</span>`) : '');
@@ -1543,6 +1575,7 @@ function openCostEdit_(r, copy) {
     document.querySelectorAll('.ce-del').forEach(b => b.onclick = () => { b.closest('tr').remove(); recalc(); });
     document.querySelectorAll('#prep-info-body input, #prep-info-body select').forEach(el => el.oninput = el.onchange = recalc);
     document.getElementById('ce-target-gp').oninput = () => { localStorage.setItem('bl_target_gp', document.getElementById('ce-target-gp').value); recalc(); };
+    document.getElementById('ce-target-incl').onchange = () => { localStorage.setItem('bl_target_incl', document.getElementById('ce-target-incl').checked ? '1' : '0'); recalc(); };
   };
   wire();
   recalc();
@@ -1555,7 +1588,7 @@ function openCostEdit_(r, copy) {
     const products = [...document.querySelectorAll('.ce-pd')].map(i => i.value.trim()).filter(Boolean);
     const btn = document.getElementById('ce-save'); btn.disabled = true;
     apiPost('blendidSaveRecipe', { id: isNew ? '' : r.id, name: document.getElementById('ce-name').value.trim(), size: document.getElementById('ce-size').value.trim(), packaging: document.getElementById('ce-pack').value.trim(),
-      notes: document.getElementById('ce-notes').value.trim(), active: document.getElementById('ce-active').checked, lines: lines, prices: prices, products: products }, { loadingLabel: 'Saving recipe…' })
+      notes: document.getElementById('ce-notes').value.trim(), active: document.getElementById('ce-active').checked, vatPct: document.getElementById('ce-vat').value, lines: lines, prices: prices, products: products }, { loadingLabel: 'Saving recipe…' })
       .then(res => apiGet('getBlendidCostings', {}, { loadingLabel: 'Re-costing…', timeoutMs: 60000 }).then(d => { costData = d; renderCost_(); openCostRecipe_(res.id); }))
       .catch(err => { alert(err.message); btn.disabled = false; });
   };
@@ -1568,11 +1601,11 @@ function openCostEdit_(r, copy) {
 function openCostIngredients_(noPriceOnly) {
   const money = costData.withMoney, can = mfgCanManage_();
   const list = costData.ingredients.filter(i => !noPriceOnly || (i.pricePerKg === null && i.usedIn));
-  mfgModal_(noPriceOnly ? 'Ingredients with no price' : 'Ingredients', (money ? 'Price per kg (from the worksheet\'s Stock sheet). Change a price and every recipe re-costs. ' : '') + 'Kg a week = what the Sage products tied to recipes sell, × the recipe.',
+  mfgModal_(noPriceOnly ? 'Ingredients with no price' : 'Ingredients', (money ? 'Price per kg excl. VAT (from the worksheet\'s Stock sheet). Change a price and every recipe re-costs. VAT: plain fruit / veg is zero-rated, the rest ' + mfgQty_(costData.vatPct) + '% - "auto" is a guess from the name, set it where it is wrong. ' : '') + 'Kg a week = what the Sage products tied to recipes sell, × the recipe.',
     `<input type="text" id="ci-find" placeholder="Find…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
-    <table class="prep-table"><tr><th>Ingredient</th>${money ? '<th class="num">R per kg</th>' : ''}<th class="num">In recipes</th><th class="num">Kg a week</th>${can ? '<th></th>' : ''}</tr>
+    <table class="prep-table"><tr><th>Ingredient</th>${money ? '<th class="num">R per kg excl</th><th class="num">VAT</th><th class="num">Incl VAT</th>' : ''}<th class="num">In recipes</th><th class="num">Kg a week</th>${can ? '<th></th>' : ''}</tr>
     ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}"><td>${escapeHtml(i.name)}${i.blend ? `<br><span class="prep-meta" style="color:#8a6d2e;">Priced from the blend: ${escapeHtml(i.blend)}${money && i.sheetPrice !== undefined && i.sheetPrice !== null ? ' (list price ' + costR_(i.sheetPrice) + ' not used)' : ''}</span>` : ''}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
-      ${money ? `<td class="num">${i.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(i.pricePerKg)}</td>` : ''}
+      ${money ? `<td class="num">${i.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(i.pricePerKg)}</td><td class="num">${mfgQty_(i.vatPct)}%${i.vatSet ? '' : ' <span class="prep-meta">auto</span>'}</td><td class="num">${i.priceInclVat === null || i.priceInclVat === undefined ? '-' : costR_(i.priceInclVat)}</td>` : ''}
       <td class="num">${i.usedIn}</td><td class="num">${i.kgPerWeek ? mfgQty_(i.kgPerWeek) : '-'}</td>
       ${can ? `<td><button class="btn-secondary" data-ci-edit="${escapeHtml(i.name)}" style="padding:4px 10px;font-size:13px;">Edit</button></td>` : ''}</tr>`).join('')}</table>
     ${can ? '<button class="btn-primary" id="ci-new" style="width:100%;margin-top:10px;">+ New ingredient</button>' : ''}`, true);
@@ -1583,11 +1616,12 @@ function openCostIngredients_(noPriceOnly) {
       `<div class="field"><label>Name</label><input type="text" id="ci-name" value="${escapeHtml(i ? i.name : '')}"></div>
       <div style="display:flex;gap:10px;"><div class="field" style="flex:1;"><label>Price R per kg (empty = unknown)</label><input type="number" min="0" step="any" id="ci-price" value="${i && i.pricePerKg !== null ? i.pricePerKg : ''}"></div>
       <div class="field" style="flex:1;"><label>Unit</label><input type="text" id="ci-unit" value="${escapeHtml(i ? i.unit : 'kg')}" style="${inp}"></div></div>
+      <div class="field"><label>VAT on this ingredient (price above is excl.)</label>${costVatSelect_('ci-vat', i && i.vatSet ? i.vatPct : null, i && !i.vatSet ? mfgQty_(i.vatPct) + '%' : 'from the name')}</div>
       <div class="field"><label>Notes (supplier…)</label><input type="text" id="ci-notes" value="${escapeHtml(i ? i.notes : '')}"></div>
       <button class="btn-primary" id="ci-save" style="width:100%;">Save</button>`);
     document.getElementById('ci-save').onclick = () => {
       const btn = document.getElementById('ci-save'); btn.disabled = true;
-      apiPost('blendidSaveIngredient', { oldName: i ? i.name : '', name: document.getElementById('ci-name').value.trim(), pricePerKg: document.getElementById('ci-price').value.trim(), unit: document.getElementById('ci-unit').value.trim(), notes: document.getElementById('ci-notes').value.trim() }, { loadingLabel: 'Saving…' })
+      apiPost('blendidSaveIngredient', { oldName: i ? i.name : '', name: document.getElementById('ci-name').value.trim(), pricePerKg: document.getElementById('ci-price').value.trim(), unit: document.getElementById('ci-unit').value.trim(), notes: document.getElementById('ci-notes').value.trim(), vatPct: document.getElementById('ci-vat').value }, { loadingLabel: 'Saving…' })
         .then(() => apiGet('getBlendidCostings', {}, { loadingLabel: 'Re-costing…', timeoutMs: 60000 })).then(d => { costData = d; renderCost_(); openCostIngredients_(noPriceOnly); })
         .catch(err => { alert(err.message); btn.disabled = false; });
     };
