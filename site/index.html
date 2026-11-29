@@ -10,9 +10,9 @@
 <!-- Blendid's own site (ops.blendid.co.za), separate from Daily Fruit since 28 Nov 2026. Built by build_site.py from the
      Blendid screens of the old shared site; talks only to the Blendid Manufacturing app. -->
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2026-11-28b">
-<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=2026-11-28b">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026-11-28b">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2026-11-29">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png?v=2026-11-29">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026-11-29">
 <style>
   :root{
     /* Brand accent — the real Daily Fruit logo orange (same darkened-for-
@@ -691,6 +691,7 @@
   }
   /* own site: always Blendid */
   .lock-pw-link{display:block;}
+  @media (max-width:600px){ .tb-ops{display:none;} }
   #topbar .title{letter-spacing:3px;}
 </style>
 </head>
@@ -698,7 +699,7 @@
 
 <div id="lock-screen" class="hidden">
   <div class="lock-box">
-    <div class="lock-brand-blendid"><div class="wordmark">BLENDID</div><div class="sub">Operations</div></div>
+    <div class="lock-brand-blendid"><img src="icons/logo-black.png?v=2026-11-29" alt="Blendid Superfoods" style="width:100%;max-width:300px;height:auto;display:block;margin:4px auto 10px;"><div class="sub">Operations</div></div>
     <p id="login-intro">Sign in with your name and password.</p>
     <div id="login-fields">
       <div class="field"><label>Name</label><input type="text" id="login-name" placeholder="Your name" autocomplete="username" autocapitalize="words"></div>
@@ -724,7 +725,7 @@
 </div>
 
 <div id="topbar" class="hidden">
-  <div><div class="title">BLENDID — Manufacturing</div></div>
+  <div style="display:flex;align-items:center;gap:12px;"><img src="icons/logo-white.png?v=2026-11-29" alt="Blendid" style="height:30px;width:auto;display:block;"><span class="title tb-ops" style="font-size:13px;letter-spacing:3px;color:#c8b48f;">OPERATIONS</span></div>
   <div class="right">
     <span class="pill-btn" id="topbar-user-label"></span>
     <button class="icon-btn" id="logout-btn" title="Sign out">⎋</button>
