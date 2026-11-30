@@ -738,6 +738,7 @@
     <button class="btn-primary" data-mfg-tab="orders" style="text-transform:none;letter-spacing:normal;">Orders <span id="ord-tab-count"></span></button>
     <button class="btn-secondary" data-mfg-tab="prod" style="text-transform:none;letter-spacing:normal;">Production</button>
     <button class="btn-secondary" data-mfg-tab="stock" style="text-transform:none;letter-spacing:normal;">Stock</button>
+    <button class="btn-secondary hidden" data-mfg-tab="cpt" style="text-transform:none;letter-spacing:normal;">Cape Town <span id="cpt-tab-count"></span></button>
     <button class="btn-secondary" data-mfg-tab="cost" style="text-transform:none;letter-spacing:normal;">Recipes &amp; costing</button>
   </div>
   <!-- 28 Nov 2026: stock on hand (server StockView.gs) -->
@@ -765,12 +766,37 @@
         <button class="btn-secondary" id="ord-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
       </span>
     </div>
+    <div id="ord-branch-bar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 8px;"></div>
     <div id="ord-source" class="prep-meta" style="margin:-4px 0 10px;"></div>
     <div id="ord-toprint"></div>
     <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Printed today</span> <span class="count" id="ord-printed-count">0</span>
       <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
     </div>
     <div id="ord-printed"></div>
+  </div>
+  <!-- 30 Nov 2026: Cape Town distribution (server CapeTown.gs) - stock sent down from Jhb, received, counted, delivered by DF Cape Town -->
+  <div id="mfg-cpt" class="hidden">
+    <div class="section-heading">Cape Town stock
+      <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-primary hidden" id="cpt-send-btn" style="text-transform:none;letter-spacing:normal;">🚚 Send to Cape Town</button>
+        <button class="btn-secondary" id="cpt-count-btn" style="text-transform:none;letter-spacing:normal;">📋 Cape Town stock-take</button>
+        <button class="btn-secondary" id="cpt-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
+      </span>
+    </div>
+    <div class="prep-stats" id="cpt-stats"></div>
+    <div id="cpt-note"></div>
+    <div class="section-heading" style="margin-top:18px;">On the way to Cape Town <span class="count" id="cpt-transit-count">0</span></div>
+    <div id="cpt-transit"></div>
+    <div class="section-heading" style="margin-top:18px;">Stock per product
+      <input type="search" id="cpt-search" placeholder="Find a product…" style="margin-left:auto;padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
+    </div>
+    <div id="cpt-products"></div>
+    <div class="section-heading" style="margin-top:22px;">Transfers received</div>
+    <div id="cpt-recent"></div>
+    <div id="cpt-customers-wrap" class="hidden">
+      <div class="section-heading" style="margin-top:22px;">Customers - who delivers them <span class="count" id="cpt-cust-count"></span></div>
+      <div id="cpt-customers"></div>
+    </div>
   </div>
   <div id="mfg-cost" class="hidden">
     <div class="section-heading">Recipes <span class="count" id="cost-count"></span>
@@ -1029,7 +1055,7 @@ function showApp_() {
 function signOut(message) {
   userName = userToken = userRole = userShift = '';
   ['bl_user_name', 'bl_user_token', 'bl_user_role', 'bl_user_shift'].forEach(k => sessionStorage.removeItem(k));
-  mfgData = null; costData = null;
+  mfgData = null; costData = null; cptData = null; ordData = null; stkData = null;
   document.getElementById('topbar').classList.add('hidden');
   document.getElementById('mfg-view').classList.add('hidden');
   document.getElementById('shift-select-screen').classList.add('hidden');
@@ -1102,6 +1128,7 @@ function loadMfg_(manual) {
   if (mfgTab === 'cost') { loadCost_(manual); return; }
   if (mfgTab === 'orders') { loadOrders_(manual); return; }
   if (mfgTab === 'stock') { loadStock_(manual); return; }
+  if (mfgTab === 'cpt') { loadCpt_(manual); return; }
   if (!isBlendid_() || mfgLoading) return;
   mfgLoading = true;
   if (!mfgData) document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Loading stock…</p>';
@@ -1378,11 +1405,21 @@ function openMfgUsage_() {
 }
 // 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
 // goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
-let mfgTab = ['cost', 'prod', 'orders', 'stock'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
+let mfgTab = ['cost', 'prod', 'orders', 'stock', 'cpt'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
+// 30 Nov 2026: Cape Town logins (Daily Fruit Cape Town staff) only see Cape Town's orders and stock
+const isCptLogin_ = () => userRole === 'Cape Town';
+const cptCanSee_ = () => isCptLogin_() || mfgCanManage_();
 const costR_ = n => n === null || n === undefined ? '-' : 'R' + (Math.round(Number(n) * 100) / 100).toFixed(2);
 const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-weight:800;${g < 40 ? 'color:var(--crit);' : g < 55 ? 'color:var(--warn);' : 'color:var(--green);'}">${mfgQty_(g)}%</span>`;
 function setMfgTab_(t) {
+  if (isCptLogin_() && t !== 'orders' && t !== 'cpt') t = 'cpt';
+  if (t === 'cpt' && !cptCanSee_()) t = 'orders';
+  document.querySelectorAll('[data-mfg-tab]').forEach(b => {
+    const k = b.getAttribute('data-mfg-tab');
+    b.classList.toggle('hidden', k === 'cpt' ? !cptCanSee_() : (isCptLogin_() && k !== 'orders'));
+  });
   mfgTab = t; localStorage.setItem('bl_tab', t);
+  document.getElementById('mfg-cpt').classList.toggle('hidden', t !== 'cpt');
   document.getElementById('mfg-prod').classList.toggle('hidden', t !== 'prod');
   document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
   document.getElementById('mfg-orders').classList.toggle('hidden', t !== 'orders');
@@ -1750,7 +1787,7 @@ function openMfgProduct_(key) {
   const p = (mfgData.products || []).find(x => x.key === key);
   if (!p) return;
   const dd = (mfgData && mfgData.demand) || {};
-  mfgModal_(p.product, `In stock ${mfgQty_(p.inStock)} · orders waiting ${mfgQty_(p.needed)} · ${p.cover === null ? 'no sales' : mfgQty_(p.cover) + ' days of stock'} · make ${p.suggest > 0 ? mfgQty_(p.suggest) : 'nothing'}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by : ''}`,
+  mfgModal_(p.product, `In stock ${mfgQty_(p.inStock)}${p.atCpt || p.inTransit ? ' (Jhb ' + mfgQty_(p.jhbStock) + ', Cape Town ' + mfgQty_(p.atCpt || 0) + ', on the way ' + mfgQty_(p.inTransit || 0) + ')' : ''} · orders waiting ${mfgQty_(p.needed)} · ${p.cover === null ? 'no sales' : mfgQty_(p.cover) + ' days of stock'} · make ${p.suggest > 0 ? mfgQty_(p.suggest) : 'nothing'}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by : ''}`,
     `<div class="impact-verdict same" style="margin-top:4px;">Minimum <strong>${mfgQty_(p.minStock)}</strong> ${p.minSource === 'set' ? '(set by a manager)' : '(automatic)'}.
       Automatic = ${mfgQty_(p.sold)} sold in ${dd.windowDays || 28} days ÷ ${dd.windowDays || 28} × ${dd.minDays || 14} days = <strong>${mfgQty_(p.autoMin)}</strong>
       <span class="prep-meta">(${mfgDemandText_()})</span></div>
@@ -1802,10 +1839,11 @@ function openMfgLogBatch_(product, qty) {
 function openMfgBatch_(batchNo) {
   apiGet('getBlendidBatch', { batchNo: batchNo }, { loadingLabel: 'Loading batch…' }).then(d => {
     const b = d.batch;
-    mfgModal_('Batch ' + b.batchNo, `${b.product} · made ${mfgQty_(b.qty)}${b.madeAt ? ' on ' + fmtTime(b.madeAt) : ''}${b.madeBy ? ' by ' + b.madeBy : ''} · best before ${mfgDate_(b.bestBefore)} · ${mfgQty_(b.remaining)} left`,
-      `${(d.lots || []).length ? `<h3 style="margin:8px 0 4px;font-size:15px;">Packed from bulk</h3><table class="prep-table"><tr><th>Lot</th><th>Farm</th><th class="num">Kg</th></tr>${d.lots.map(l => `<tr><td>${l.lotNo ? `<a href="#" data-mfg-batchlot="${escapeHtml(l.lotNo)}">${escapeHtml(l.lotNo)}</a>` : '<span style="color:var(--crit);">no bulk on record</span>'}</td><td>${escapeHtml(l.farm)}${l.farmLotRef ? ' (' + escapeHtml(l.farmLotRef) + ')' : ''}${l.receivedOn ? `<br><span class="prep-meta">in ${escapeHtml(mfgDate_(l.receivedOn))}</span>` : ''}</td><td class="num">${mfgQty_(l.kg)}</td></tr>`).join('')}</table>` : ''}
+    mfgModal_('Batch ' + b.batchNo, `${b.product} · made ${mfgQty_(b.qty)}${b.madeAt ? ' on ' + fmtTime(b.madeAt) : ''}${b.madeBy ? ' by ' + b.madeBy : ''} · best before ${mfgDate_(b.bestBefore)} · ${mfgQty_(b.remaining)} left in Jhb${b.atCpt ? ' · ' + mfgQty_(b.atCpt) + ' in Cape Town' : ''}`,
+      `${(d.transfers || []).length ? `<h3 style="margin:8px 0 4px;font-size:15px;">Sent to Cape Town</h3><table class="prep-table"><tr><th>Transfer</th><th>Sent</th><th class="num">Sent</th><th class="num">Received</th></tr>${d.transfers.map(x => `<tr><td>${escapeHtml(x.transferId)}</td><td>${x.sentAt ? fmtTime(x.sentAt) : ''}</td><td class="num">${mfgQty_(x.qtySent)}</td><td class="num">${x.status === 'Received' ? mfgQty_(x.qtyReceived) : '<span class="prep-meta">' + escapeHtml(x.status.toLowerCase()) + '</span>'}</td></tr>`).join('')}</table>` : ''}
+      ${(d.lots || []).length && !isCptLogin_() ? `<h3 style="margin:8px 0 4px;font-size:15px;">Packed from bulk</h3><table class="prep-table"><tr><th>Lot</th><th>Farm</th><th class="num">Kg</th></tr>${d.lots.map(l => `<tr><td>${l.lotNo ? `<a href="#" data-mfg-batchlot="${escapeHtml(l.lotNo)}">${escapeHtml(l.lotNo)}</a>` : '<span style="color:var(--crit);">no bulk on record</span>'}</td><td>${escapeHtml(l.farm)}${l.farmLotRef ? ' (' + escapeHtml(l.farmLotRef) + ')' : ''}${l.receivedOn ? `<br><span class="prep-meta">in ${escapeHtml(mfgDate_(l.receivedOn))}</span>` : ''}</td><td class="num">${mfgQty_(l.kg)}</td></tr>`).join('')}</table>` : ''}
       <h3 style="margin:8px 0 4px;font-size:15px;">Went to</h3>
-      ${d.picks.length ? `<table class="prep-table"><tr><th>Customer</th><th>Invoice</th><th class="num">Qty</th><th>Picked</th></tr>${d.picks.map(p => `<tr><td>${escapeHtml(p.customerName)}</td><td>${escapeHtml(p.sageRef)}</td><td class="num">${mfgQty_(p.qty)}</td><td>${p.pickedAt ? fmtTime(p.pickedAt) : ''}${p.pickedBy ? ' · ' + escapeHtml(p.pickedBy) : ''}</td></tr>`).join('')}</table>` : '<p class="prep-meta">Not picked for any order yet.</p>'}
+      ${d.picks.length ? `<table class="prep-table"><tr><th>Customer</th><th>Invoice</th><th class="num">Qty</th><th>Picked</th></tr>${d.picks.map(p => `<tr><td>${escapeHtml(p.customerName)}${p.location === 'Cape Town' ? ' <span class="prep-meta">(Cape Town)</span>' : ''}</td><td>${escapeHtml(p.sageRef)}</td><td class="num">${mfgQty_(p.qty)}</td><td>${p.pickedAt ? fmtTime(p.pickedAt) : ''}${p.pickedBy ? ' · ' + escapeHtml(p.pickedBy) : ''}</td></tr>`).join('')}</table>` : '<p class="prep-meta">Not picked for any order yet.</p>'}
       ${d.adjustments.length ? `<h3 style="margin:14px 0 4px;font-size:15px;">Stock corrections</h3><table class="prep-table"><tr><th>When</th><th>By</th><th class="num">Change</th><th>Why</th></tr>${d.adjustments.map(a => `<tr><td>${a.at ? fmtTime(a.at) : ''}</td><td>${escapeHtml(a.by)}</td><td class="num">${a.qty > 0 ? '+' : ''}${mfgQty_(a.qty)}</td><td>${escapeHtml(a.reason)}</td></tr>`).join('')}</table>` : ''}
       ${b.notes ? `<p class="prep-meta">Notes: ${escapeHtml(b.notes)}</p>` : ''}
       ${mfgCanManage_() ? `<h3 style="margin:14px 0 4px;font-size:15px;">Correct the stock (stock-take, damaged…)</h3>
@@ -1829,6 +1867,7 @@ function openMfgBatch_(batchNo) {
    Orders still come from Sage through the Packing app; the slip is printed HERE and recorded here (who, shift, when).
    Same 80 mm slip as before. Printing takes no stock - orders come off stock on their delivery day. */
 let ordData = null, ordLoading = false;
+let ordBranch = localStorage.getItem('bl_ord_branch') === 'Cape Town' ? 'Cape Town' : 'Jhb';
 function fmtDateLong(dateStr) {
   const [y, m, d] = String(dateStr).split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
@@ -1841,7 +1880,9 @@ function loadOrders_(manual) {
   ordLoading = true;
   const day = document.getElementById('ord-day').value || '';
   if (!ordData) document.getElementById('ord-toprint').innerHTML = '<p class="prep-meta">Loading orders…</p>';
-  apiGet('getBlendidOrders', day ? { day: day } : {}, manual || !ordData ? { loadingLabel: 'Loading orders…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+  const q = { branch: isCptLogin_() ? 'Cape Town' : ordBranch };
+  if (day) q.day = day;
+  apiGet('getBlendidOrders', q, manual || !ordData ? { loadingLabel: 'Loading orders…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
     .then(d => { ordData = d; renderOrders_(); })
     .catch(err => { document.getElementById('ord-toprint').innerHTML = '<p class="prep-meta">Could not load orders: ' + escapeHtml(err.message) + '</p>'; })
     .finally(() => { ordLoading = false; });
@@ -1886,8 +1927,21 @@ function renderOrderSource_() {
     apiPost('blendidSetOrdersSource', { source: to }, { loadingLabel: 'Switching…' }).then(() => { ordData = null; loadOrders_(true); }).catch(err => alert(err.message));
   };
 }
+function renderOrderBranch_() {
+  const el = document.getElementById('ord-branch-bar');
+  const br = ordData.branch || 'Jhb', other = br === 'Jhb' ? 'Cape Town' : 'Jhb';
+  if (isCptLogin_()) { el.innerHTML = '<strong>Cape Town orders</strong><span class="prep-meta">Customers Blendid delivers from Daily Fruit Cape Town.</span>'; return; }
+  const n = ordData.toPrint.length, o = ordData.otherToPrint || 0;
+  el.innerHTML = ['Jhb', 'Cape Town'].map(b => `<button class="${b === br ? 'btn-primary' : 'btn-secondary'}" data-ord-branch="${b}" style="padding:6px 14px;font-size:14px;text-transform:none;letter-spacing:normal;">${b} (${b === br ? n : o})</button>`).join('') +
+    `<span class="prep-meta">${br === 'Jhb' ? (o ? o + ' Cape Town order(s) to print - Cape Town prints those.' : 'Cape Town customers\' orders are printed in Cape Town.') : 'Orders of customers ticked Cape Town (Cape Town tab > Customers).'}</span>`;
+  el.querySelectorAll('[data-ord-branch]').forEach(b => b.onclick = () => {
+    ordBranch = b.getAttribute('data-ord-branch'); localStorage.setItem('bl_ord_branch', ordBranch);
+    ordData = null; loadOrders_(true);
+  });
+}
 function renderOrders_() {
   if (!ordData) return;
+  renderOrderBranch_();
   renderOrderSource_();
   const q = document.getElementById('ord-search').value.trim().toLowerCase();
   const match = o => !q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q);
@@ -1961,7 +2015,7 @@ function loadStock_(manual) {
 }
 function stkShown_() {
   const q = document.getElementById('stk-search').value.trim().toLowerCase();
-  const prods = stkData.products.filter(p => (p.onHand !== 0 || p.noStockSent) && (!q || (p.product + ' ' + p.batches.map(b => b.batchNo).join(' ')).toLowerCase().includes(q)))
+  const prods = stkData.products.filter(p => (p.onHand !== 0 || p.noStockSent || p.atCpt || p.inTransit) && (!q || (p.product + ' ' + p.batches.map(b => b.batchNo).join(' ')).toLowerCase().includes(q)))
     .filter(p => stkFilter !== 'expiring' || p.expiring30 > 0).filter(p => stkFilter !== 'nostock' || p.noStockSent > 0);
   const lots = stkData.lots.filter(l => !q || (l.fruit + ' ' + l.lotNo + ' ' + l.farm).toLowerCase().includes(q));
   return { prods, lots };
@@ -1985,16 +2039,19 @@ function renderStock_() {
     ? `<p style="color:var(--crit);font-weight:700;margin:6px 0 0;">No stock-take yet - these figures are only what has been logged since. Do the first count on the Production tab (📋 Stock-take) after the day's trucks have left.</p>`
     : `<p class="prep-meta">Stock record since the stock-take on ${escapeHtml(mfgDate_(d.stockStartDay))}. Orders come off on their delivery day; batches add to it.${money && T.unpriced ? ` ${T.unpriced} item(s) have no cost price (no recipe / ingredient price) - left out of the value.` : ''}</p>`;
   const { prods, lots } = stkShown_();
+  const cptCols = !!(T.cptUnits || T.transitUnits);
   const bbTxt = p => !p.nextBestBefore ? '' : (() => { const b = p.batches[0]; return `<span style="${b.daysLeft !== null && b.daysLeft <= 30 ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(p.nextBestBefore))}${b.daysLeft !== null && b.daysLeft <= 60 ? ` (${b.daysLeft} d)` : ''}</span>`; })();
   document.getElementById('stk-products').innerHTML = !prods.length ? '<p class="prep-meta">Nothing on hand' + (stkFilter ? ' for this filter' : '') + '.</p>' :
-    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand</th><th>Batches</th><th>Next best-before</th><th>Last counted</th>${money ? '<th class="num">Cost each</th><th class="num">Value</th>' : ''}</tr>
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand${cptCols ? ' Jhb' : ''}</th>${cptCols ? '<th class="num">Cape Town</th><th class="num">On the way</th>' : ''}<th>Batches</th><th>Next best-before</th><th>Last counted</th>${money ? '<th class="num">Cost each</th><th class="num">Value</th>' : ''}</tr>
     ${prods.map(p => `<tr data-stk-product="${escapeHtml(p.key)}" style="cursor:pointer;">
       <td><strong>${escapeHtml(p.product)}</strong>${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record</span>` : ''}${p.active ? '' : '<br><span class="prep-meta">not a stock item</span>'}</td>
       <td class="num" style="font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</td>
+      ${cptCols ? `<td class="num">${p.atCpt ? mfgQty_(p.atCpt) : '-'}</td><td class="num">${p.inTransit ? mfgQty_(p.inTransit) : '-'}</td>` : ''}
       <td>${p.batches.length}</td><td>${bbTxt(p)}</td>
       <td class="prep-meta">${p.lastCount ? escapeHtml(fmtTime(p.lastCount.at)) + ' · ' + escapeHtml(p.lastCount.by) : '-'}</td>
       ${money ? `<td class="num">${p.unitCost === null ? '<span class="prep-meta">-</span>' : costR_(p.unitCost)}</td><td class="num">${p.value === null ? '-' : costR_(p.value)}</td>` : ''}</tr>`).join('')}
-    ${money ? `<tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(prods.reduce((a, p) => a + Math.max(0, p.onHand), 0))}</strong></td><td colspan="4"></td><td class="num"><strong>${costR_(prods.reduce((a, p) => a + (p.value || 0), 0))}</strong></td></tr>` : ''}</table></div>`;
+    ${money ? `<tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(prods.reduce((a, p) => a + Math.max(0, p.onHand), 0))}</strong></td><td colspan="${cptCols ? 6 : 4}"></td><td class="num"><strong>${costR_(prods.reduce((a, p) => a + (p.value || 0), 0))}</strong></td></tr>` : ''}</table></div>
+    ${cptCols ? `<p class="prep-meta">Value = Jhb freezer.${money && T.cptValue ? ' Cape Town + on the way: ' + costR_(T.cptValue) + ' more at cost.' : ''} Cape Town details on the Cape Town tab.</p>` : ''}`;
   document.querySelectorAll('[data-stk-product]').forEach(el => el.onclick = () => openStockProduct_(el.getAttribute('data-stk-product')));
   document.getElementById('stk-bulk').innerHTML = !lots.length ? '<p class="prep-meta">No bulk fruit on record.</p>' :
     `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Fruit</th><th>Lot</th><th>Farm</th><th>In</th><th class="num">Cold store</th><th class="num">Freezer room</th><th class="num">Total kg</th>${money ? '<th class="num">Value</th>' : ''}</tr>
@@ -2050,6 +2107,234 @@ function stockPrint_() {
   setTimeout(() => window.print(), 150);
 }
 
+/* ---------------- CAPE TOWN (30 Nov 2026; server CapeTown.gs) ----------------
+   Jhb sends stock down (managers), Cape Town counts it in, Cape Town customers' orders come off Cape Town's stock on their
+   delivery day; the app suggests what to send (days of cover). Cape Town logins see only this and their orders. */
+let cptData = null, cptLoading = false, cptFilter = '';
+function loadCpt_(manual) {
+  if (!isBlendid_() || cptLoading) return;
+  cptLoading = true;
+  if (!cptData) document.getElementById('cpt-products').innerHTML = '<p class="prep-meta">Loading Cape Town…</p>';
+  apiGet('getBlendidCapeTown', {}, manual || !cptData ? { loadingLabel: 'Loading Cape Town…', timeoutMs: 60000 } : { silent: true, timeoutMs: 60000 })
+    .then(d => { cptData = d; renderCpt_(); })
+    .catch(err => { document.getElementById('cpt-products').innerHTML = '<p class="prep-meta">Could not load Cape Town: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { cptLoading = false; });
+}
+function cptShown_() {
+  const q = document.getElementById('cpt-search').value.trim().toLowerCase();
+  return cptData.products.filter(p => (q ? p.product.toLowerCase().includes(q) : (p.onHand || p.inTransit || p.waiting || p.sold || p.suggest)))
+    .filter(p => !cptFilter || (cptFilter === 'send' ? p.suggest > 0 : cptFilter === 'short' ? p.short : cptFilter === 'onhand' ? p.onHand > 0 : true));
+}
+function renderCpt_() {
+  if (!cptData) return;
+  const d = cptData, mgr = d.canManage;
+  const onHand = d.products.filter(p => p.onHand > 0), send = d.products.filter(p => p.suggest > 0), short = d.products.filter(p => p.short);
+  const units = onHand.reduce((a, p) => a + p.onHand, 0), transitUnits = d.inTransit.reduce((a, t) => a + t.units, 0);
+  document.getElementById('cpt-tab-count').textContent = d.inTransit.length ? '(' + d.inTransit.length + ' 🚚)' : '';
+  document.getElementById('cpt-send-btn').classList.toggle('hidden', !mgr);
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${cptFilter === key ? 'selected' : ''}" data-cpt-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  document.getElementById('cpt-stats').innerHTML =
+    tile('onhand', onHand.length, 'Products in Cape Town', mfgQty_(units) + ' units on hand. Tap to list them.', '') +
+    tile('transit', d.inTransit.length, 'On the way', mfgQty_(transitUnits) + ' units sent from Jhb, not counted in yet. Tap to see them.', d.inTransit.length ? 'warn' : '') +
+    tile('send', send.length, 'To send down', `Below ${d.coverDays} days of Cape Town's sales after its orders. Tap to list them.`, send.length ? 'warn' : '') +
+    tile('short', short.length, 'Short for orders', 'Cape Town orders waiting with not enough there or on the way. Tap to list them.', short.length ? 'crit' : '') +
+    tile('orders', d.toPrint, 'Slips to print', 'Cape Town customers\' orders. Tap to go to them.', '') +
+    (mgr ? tile('cust', d.customersUnset, 'Customers to place', 'New customers not marked Jhb or Cape Town yet (counted as Jhb). Tap to see them.', d.customersUnset ? 'warn' : '') : '');
+  document.querySelectorAll('[data-cpt-filter]').forEach(el => el.onclick = () => {
+    const k = el.getAttribute('data-cpt-filter');
+    if (k === 'orders') { ordBranch = 'Cape Town'; localStorage.setItem('bl_ord_branch', ordBranch); ordData = null; setMfgTab_('orders'); return; }
+    if (k === 'transit') { document.getElementById('cpt-transit').scrollIntoView({ behavior: 'smooth' }); return; }
+    if (k === 'cust') { document.getElementById('cpt-customers-wrap').scrollIntoView({ behavior: 'smooth' }); return; }
+    cptFilter = cptFilter === k ? '' : k; renderCpt_();
+  });
+  const salesTxt = d.sales.days ? `Per day = Cape Town customers' orders over the last ${d.sales.days} day${d.sales.days === 1 ? '' : 's'} (${mfgDate_(d.sales.from)} – ${mfgDate_(d.sales.to)}, ${d.sales.orders} order${d.sales.orders === 1 ? '' : 's'})${d.sales.days < 14 ? ' - little history yet, treat as rough' : ''}.` : 'No Cape Town orders delivered in the last 28 days yet - no sales rate, so "send" only covers orders waiting.';
+  document.getElementById('cpt-note').innerHTML = (!d.startDay
+    ? `<p style="color:var(--crit);font-weight:700;margin:6px 0 0;">No Cape Town stock-take yet. Cape Town customers' orders only come off Cape Town's stock from the day after its first count: count everything in the Cape Town freezer after the day's deliveries (📋 Cape Town stock-take).</p>`
+    : `<p class="prep-meta" style="margin:6px 0 0;">Cape Town stock record since its stock-take on ${escapeHtml(mfgDate_(d.startDay))}. Cape Town customers' orders come off on their delivery day.</p>`) +
+    `<p class="prep-meta" style="margin:4px 0 0;">Keep ${d.coverDays} days of Cape Town sales there${mgr ? ' (<a href="#" id="cpt-cover">change</a>)' : ''}. ${salesTxt} ${mgr ? d.cptCustomers + ' customer' + (d.cptCustomers === 1 ? '' : 's') + ' marked Cape Town.' : ''}</p>`;
+  const cv = document.getElementById('cpt-cover');
+  if (cv) cv.onclick = (e) => {
+    e.preventDefault();
+    const v = prompt('Days of Cape Town sales to keep in Cape Town (empty = 14):', String(d.coverDays));
+    if (v === null) return;
+    apiPost('blendidSaveCptSettings', { coverDays: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCpt_(true)).catch(err => alert(err.message));
+  };
+  // on the way
+  document.getElementById('cpt-transit-count').textContent = d.inTransit.length;
+  document.getElementById('cpt-transit').innerHTML = !d.inTransit.length ? '<p class="prep-meta">Nothing on the way.</p>' :
+    `<div class="order-grid">${d.inTransit.map(t => `<div class="order-card flag-warn" data-cpt-transfer="${escapeHtml(t.id)}">
+      <div class="order-card-head"><div><div class="order-ref">${escapeHtml(t.id)}</div><div class="order-customer">${mfgQty_(t.units)} units · ${t.lines.length} line${t.lines.length === 1 ? '' : 's'}</div>
+      <div class="order-arrived">Sent ${fmtTime(t.sentAt)} by ${escapeHtml(t.sentBy)}</div>${t.ref ? `<div class="order-notes">${escapeHtml(t.ref)}</div>` : ''}${t.notes ? `<div class="order-notes">${escapeHtml(t.notes)}</div>` : ''}</div></div>
+      <button class="assign-btn" data-cpt-receive="${escapeHtml(t.id)}">📦 Count it in</button></div>`).join('')}</div>`;
+  // products
+  const rows = cptShown_();
+  const coverTxt = p => p.cover === null ? '<span class="prep-meta">-</span>' : `<span style="${p.cover < 3 ? 'color:var(--crit);font-weight:800;' : p.cover < 7 ? 'color:var(--warn);font-weight:800;' : ''}">${mfgQty_(p.cover)} d</span>`;
+  document.getElementById('cpt-products').innerHTML = !rows.length ? `<p class="prep-meta">${cptFilter ? 'Nothing for this filter.' : 'No Cape Town stock, transfers or orders yet.'}</p>` :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand</th><th class="num">On the way</th><th class="num">Orders waiting</th><th class="num">Per day</th><th class="num">Days of stock</th><th class="num">Keep</th><th class="num">Send</th>${mgr ? '<th class="num">Jhb has</th>' : ''}</tr>
+    ${rows.map(p => `<tr data-cpt-product="${escapeHtml(p.key)}" style="cursor:pointer;${p.short ? 'background:#fdecea;' : ''}">
+      <td><strong>${escapeHtml(p.product)}</strong>${p.loose < 0 ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(-p.loose)} sent to customers with no stock on record</span>` : ''}${p.lastCount ? `<br><span class="prep-meta">counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td>
+      <td class="num" style="font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</td><td class="num">${p.inTransit ? mfgQty_(p.inTransit) : '-'}</td>
+      <td class="num">${p.waiting ? mfgQty_(p.waiting) : '-'}</td><td class="num">${p.dailyRate ? mfgQty_(p.dailyRate) : '-'}</td><td class="num">${coverTxt(p)}</td><td class="num">${p.minStock || '-'}</td>
+      <td class="num" style="font-weight:800;${p.suggest ? 'color:var(--warn);' : ''}">${p.suggest || '-'}</td>${mgr ? `<td class="num prep-meta">${mfgQty_(p.jhbOnHand)}</td>` : ''}</tr>`).join('')}</table></div>`;
+  // received transfers
+  document.getElementById('cpt-recent').innerHTML = !d.recent.length ? '<p class="prep-meta">None yet.</p>' :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Transfer</th><th>Sent</th><th>Received</th><th class="num">Sent</th><th class="num">Arrived</th><th>Ref</th></tr>
+    ${d.recent.map(t => `<tr data-cpt-transfer="${escapeHtml(t.id)}" style="cursor:pointer;"><td><strong>${escapeHtml(t.id)}</strong>${t.status === 'Cancelled' ? ' <span class="prep-meta">cancelled</span>' : ''}</td><td>${fmtTime(t.sentAt)}<br><span class="prep-meta">${escapeHtml(t.sentBy)}</span></td>
+      <td>${t.status === 'Received' ? fmtTime(t.receivedAt) + '<br><span class="prep-meta">' + escapeHtml(t.receivedBy) + '</span>' : '-'}</td><td class="num">${mfgQty_(t.units)}</td>
+      <td class="num">${t.status === 'Received' ? mfgQty_(t.unitsReceived) + (t.short ? `<br><span style="color:var(--crit);font-weight:700;">${mfgQty_(t.short)} short</span>` : '') : '-'}</td><td class="prep-meta">${escapeHtml(t.ref || '')}</td></tr>`).join('')}</table></div>`;
+  // customers (managers)
+  document.getElementById('cpt-customers-wrap').classList.toggle('hidden', !mgr);
+  if (mgr) {
+    document.getElementById('cpt-cust-count').textContent = d.cptCustomers + ' Cape Town';
+    document.getElementById('cpt-customers').innerHTML = `<p class="prep-meta" style="margin:0 0 6px;">Tick who Cape Town delivers. Their orders go on Cape Town's board and come off Cape Town's stock. New customers count as Jhb until placed.</p>
+      <input type="search" id="cpt-cust-find" placeholder="Find a customer…" style="width:100%;max-width:360px;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:6px;">
+      <div style="max-height:420px;overflow:auto;"><table class="prep-table"><tr><th>Customer</th><th>Last order</th><th>Delivered by</th></tr>
+      ${(d.customers || []).map(c => `<tr data-cust-row="${escapeHtml(c.customer.toLowerCase())}"><td>${escapeHtml(c.customer)}${c.set ? '' : ' <span style="color:var(--warn);font-weight:800;">new - which branch?</span>'}</td><td class="prep-meta">${c.lastOrder ? escapeHtml(mfgDate_(c.lastOrder)) : '-'}</td>
+        <td><select data-cust="${escapeHtml(c.customer)}" data-was="${c.set ? escapeHtml(c.branch) : ''}" style="padding:6px;border:2px solid var(--line);border-radius:8px;"><option ${c.branch === 'Jhb' ? 'selected' : ''}>Jhb</option><option ${c.branch === 'Cape Town' ? 'selected' : ''}>Cape Town</option></select></td></tr>`).join('')}</table></div>
+      <button class="btn-primary" id="cpt-cust-save" style="margin-top:8px;">Save customers</button>`;
+    document.getElementById('cpt-cust-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-cust-row]').forEach(r => r.style.display = !q || r.getAttribute('data-cust-row').includes(q) ? '' : 'none'); };
+    document.getElementById('cpt-cust-save').onclick = () => {
+      const list = [...document.querySelectorAll('[data-cust]')].filter(x => x.value !== x.getAttribute('data-was')).map(x => ({ customer: x.getAttribute('data-cust'), branch: x.value }));
+      if (!list.length) { alert('Nothing changed.'); return; }
+      const btn = document.getElementById('cpt-cust-save'); btn.disabled = true;
+      apiPost('blendidSetCustomerBranch', { customers: list }, { loadingLabel: 'Saving customers…' }).then(() => { ordData = null; loadCpt_(true); }).catch(err => { alert(err.message); btn.disabled = false; });
+    };
+  }
+  document.querySelectorAll('[data-cpt-receive]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openCptReceive_(b.getAttribute('data-cpt-receive')); });
+  document.querySelectorAll('[data-cpt-transfer]').forEach(el => el.onclick = () => openCptTransfer_(el.getAttribute('data-cpt-transfer')));
+  document.querySelectorAll('[data-cpt-product]').forEach(el => el.onclick = () => openCptProduct_(el.getAttribute('data-cpt-product')));
+}
+function cptFind_(id) { return cptData.inTransit.concat(cptData.recent).find(t => t.id === id); }
+function openCptProduct_(key) {
+  const p = cptData.products.find(x => x.key === key);
+  if (!p) return;
+  mfgModal_(p.product + ' - Cape Town', `On hand ${mfgQty_(p.onHand)} · on the way ${mfgQty_(p.inTransit)} · orders waiting ${mfgQty_(p.waiting)} · ${p.dailyRate ? mfgQty_(p.dailyRate) + ' a day' : 'no sales yet'}${p.lastCount ? ' · counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by : ''}`,
+    `<div class="impact-verdict same">Keep <strong>${p.minStock}</strong> = ${mfgQty_(p.dailyRate)} a day × ${cptData.coverDays} days. Send <strong>${p.suggest}</strong> = orders waiting ${mfgQty_(p.waiting)} + keep ${p.minStock} − on hand ${mfgQty_(p.onHand)} − on the way ${mfgQty_(p.inTransit)}.</div>
+    <h3 style="margin:8px 0 4px;font-size:15px;">Batches in Cape Town</h3>
+    ${p.batches.length ? `<table class="prep-table"><tr><th>Batch</th><th class="num">Left</th><th>Best before</th></tr>${p.batches.map(b => `<tr data-cpt-batch="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td>${escapeHtml(b.batchNo)}</td><td class="num">${mfgQty_(b.left)}</td><td>${escapeHtml(mfgDate_(b.bestBefore))}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None.</p>'}
+    ${p.loose > 0 ? `<p class="prep-meta">${mfgQty_(p.loose)} with no batch (sent from Jhb with none on record, or found at a count).</p>` : ''}
+    <h3 style="margin:14px 0 4px;font-size:15px;">Cape Town orders waiting</h3>
+    ${p.waitingOrders.length ? `<table class="prep-table"><tr><th>Invoice</th><th>Customer</th><th>Deliver</th><th class="num">Qty</th></tr>${p.waitingOrders.map(o => `<tr><td>${escapeHtml(o.sageRef)}</td><td>${escapeHtml(o.customerName)}</td><td>${escapeHtml(mfgDate_(o.deliveryDate))}</td><td class="num">${mfgQty_(o.qty)}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None.</p>'}`);
+  document.querySelectorAll('[data-cpt-batch]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-cpt-batch')));
+}
+function openCptTransfer_(id) {
+  const t = cptFind_(id);
+  if (!t) return;
+  const mgr = cptData.canManage, rec = t.status === 'Received';
+  mfgModal_('Transfer ' + t.id + ' · ' + t.status, `Sent ${fmtTime(t.sentAt)} by ${t.sentBy}${t.ref ? ' · ' + t.ref : ''}${rec ? ' · counted in ' + fmtTime(t.receivedAt) + ' by ' + t.receivedBy : ''}`,
+    `<table class="prep-table"><tr><th>Product</th><th>Batch</th><th>Best before</th><th class="num">Sent</th><th class="num">Arrived</th></tr>
+    ${t.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td>${l.batchNo ? escapeHtml(l.batchNo) : '<span class="prep-meta">none on record</span>'}</td><td>${escapeHtml(mfgDate_(l.bestBefore))}</td><td class="num">${mfgQty_(l.qtySent)}</td>
+      <td class="num">${rec ? `<span style="${l.qtyReceived < l.qtySent ? 'color:var(--crit);font-weight:800;' : ''}">${mfgQty_(l.qtyReceived)}</span>` : '-'}</td></tr>`).join('')}
+    <tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>${mfgQty_(t.units)}</strong></td><td class="num"><strong>${rec ? mfgQty_(t.unitsReceived) : '-'}</strong></td></tr></table>
+    ${t.notes ? `<p class="prep-meta">Notes: ${escapeHtml(t.notes)}</p>` : ''}${t.receiveNotes ? `<p class="prep-meta">Cape Town: ${escapeHtml(t.receiveNotes)}</p>` : ''}
+    ${rec && t.short ? `<p style="color:var(--crit);font-weight:700;">${mfgQty_(t.short)} short on arrival - off Jhb's stock, never reached Cape Town's.</p>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+      ${t.status === 'In transit' ? '<button class="btn-primary" id="cpt-t-receive" style="flex:1;">📦 Count it in</button>' : ''}
+      <button class="btn-secondary" id="cpt-t-print" style="flex:1;">🖨 Print delivery note</button>
+      ${t.status === 'In transit' && mgr ? '<button class="btn-secondary" id="cpt-t-cancel" style="flex:1;color:var(--crit);">Cancel transfer</button>' : ''}
+    </div>`, true);
+  const rv = document.getElementById('cpt-t-receive'); if (rv) rv.onclick = () => openCptReceive_(t.id);
+  document.getElementById('cpt-t-print').onclick = () => printCptTransfer_(t);
+  const cn = document.getElementById('cpt-t-cancel');
+  if (cn) cn.onclick = () => {
+    if (!confirm('Cancel ' + t.id + '? Use this only if it was entered by mistake - its stock goes back to Jhb.')) return;
+    apiPost('blendidCancelTransfer', { id: t.id }, { loadingLabel: 'Cancelling…' }).then(() => { mfgCloseModal_(); loadCpt_(true); }).catch(err => alert(err.message));
+  };
+}
+function openCptReceive_(id) {
+  const t = cptFind_(id);
+  if (!t) return;
+  const inp = 'width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Count in ' + t.id, `Sent ${fmtTime(t.sentAt)} by ${t.sentBy}${t.ref ? ' · ' + t.ref : ''}. Count what arrived and change any line that is short or damaged.`,
+    `<table class="prep-table"><tr><th>Product</th><th>Batch</th><th class="num">Sent</th><th class="num">Arrived</th></tr>
+    ${t.lines.map((l, i) => `<tr><td>${escapeHtml(l.product)}</td><td>${escapeHtml(l.batchNo || '-')}</td><td class="num">${mfgQty_(l.qtySent)}</td>
+      <td class="num"><input type="number" min="0" max="${l.qtySent}" step="any" inputmode="decimal" class="cpt-rec" data-i="${i}" data-sent="${l.qtySent}" value="${l.qtySent}" style="${inp}"></td></tr>`).join('')}</table>
+    <div class="field" style="margin-top:8px;"><label>Notes (damaged, thawed…)</label><input type="text" id="cpt-rec-notes"></div>
+    <button class="btn-primary" id="cpt-rec-save" style="width:100%;margin-top:8px;">Confirm what arrived</button>`);
+  document.getElementById('cpt-rec-save').onclick = () => {
+    const lines = [...document.querySelectorAll('.cpt-rec')].map(x => ({ i: Number(x.getAttribute('data-i')), qtyReceived: x.value.trim() === '' ? 0 : Number(x.value), sent: Number(x.getAttribute('data-sent')) }));
+    const short = lines.filter(l => l.qtyReceived < l.sent);
+    if (!confirm(short.length ? short.length + ' line(s) short: ' + short.map(l => t.lines[l.i].product + ' ' + mfgQty_(l.qtyReceived) + ' of ' + mfgQty_(l.sent)).join(', ') + '. Confirm?' : 'Everything arrived as sent. Confirm?')) return;
+    const btn = document.getElementById('cpt-rec-save'); btn.disabled = true;
+    apiPost('blendidReceiveTransfer', { id: t.id, lines: lines.map(l => ({ i: l.i, qtyReceived: l.qtyReceived })), notes: document.getElementById('cpt-rec-notes').value.trim() }, { loadingLabel: 'Saving…' })
+      .then(() => { mfgCloseModal_(); loadCpt_(true); }).catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openCptSend_() {
+  const list = cptData.products.slice().sort((a, b) => (b.suggest > 0) - (a.suggest > 0) || a.product.localeCompare(b.product));
+  const inp = 'width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Send stock to Cape Town', 'Filled in with what Cape Town needs (orders waiting + ' + cptData.coverDays + ' days of its sales − what it has and what is on the way). Change any number; empty = not sent. Batches are taken from Jhb earliest best-before first.',
+    `<input type="text" id="cpt-send-find" placeholder="Find a product…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
+    <div style="max-height:50vh;overflow:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">Jhb has</th><th class="num">Cape Town has</th><th class="num">On the way</th><th class="num">Suggested</th><th class="num">Send</th></tr>
+    ${list.map(p => `<tr data-send-row="${escapeHtml(p.product.toLowerCase())}"><td>${escapeHtml(p.product)}</td><td class="num">${mfgQty_(p.jhbOnHand)}</td><td class="num">${mfgQty_(p.onHand)}</td><td class="num">${p.inTransit ? mfgQty_(p.inTransit) : '-'}</td><td class="num">${p.suggest || '-'}</td>
+      <td class="num"><input type="number" min="0" step="any" inputmode="decimal" class="cpt-send-qty" data-product="${escapeHtml(p.product)}" data-jhb="${p.jhbOnHand}" value="${p.suggest || ''}" style="${inp}"></td></tr>`).join('')}</table></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+      <div class="field" style="flex:1;min-width:180px;"><label>Truck / courier / waybill</label><input type="text" id="cpt-send-ref" placeholder="e.g. DF truck, waybill 1234"></div>
+      <div class="field" style="flex:1;min-width:180px;"><label>Notes</label><input type="text" id="cpt-send-notes"></div>
+    </div>
+    <div id="cpt-send-sum" class="prep-meta" style="font-weight:700;"></div>
+    <button class="btn-primary" id="cpt-send-save" style="width:100%;margin-top:8px;">Send</button>`, true);
+  const sum = () => {
+    const q = [...document.querySelectorAll('.cpt-send-qty')].filter(x => Number(x.value) > 0);
+    const over = q.filter(x => Number(x.value) > Number(x.getAttribute('data-jhb')));
+    document.getElementById('cpt-send-sum').innerHTML = q.length + ' product(s), ' + mfgQty_(q.reduce((a, x) => a + Number(x.value), 0)) + ' units.' + (over.length ? ` <span style="color:var(--crit);">${over.length} more than Jhb has on record - the extra goes without a batch (count Jhb).</span>` : '');
+  };
+  document.querySelectorAll('.cpt-send-qty').forEach(x => x.oninput = sum); sum();
+  document.getElementById('cpt-send-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-send-row]').forEach(r => r.style.display = !q || r.getAttribute('data-send-row').includes(q) ? '' : 'none'); };
+  document.getElementById('cpt-send-save').onclick = () => {
+    const lines = [...document.querySelectorAll('.cpt-send-qty')].filter(x => Number(x.value) > 0).map(x => ({ product: x.getAttribute('data-product'), qty: Number(x.value) }));
+    if (!lines.length) { alert('Nothing to send - type a quantity.'); return; }
+    if (!confirm('Send ' + lines.length + ' product(s), ' + mfgQty_(lines.reduce((a, l) => a + l.qty, 0)) + ' units to Cape Town? They leave Jhb\'s stock now and reach Cape Town\'s when Cape Town counts them in.')) return;
+    const btn = document.getElementById('cpt-send-save'); btn.disabled = true;
+    apiPost('blendidSendToCpt', { lines: lines, ref: document.getElementById('cpt-send-ref').value.trim(), notes: document.getElementById('cpt-send-notes').value.trim() }, { loadingLabel: 'Sending…' })
+      .then(t => { mfgCloseModal_(); if (confirm('Transfer ' + t.id + ' recorded. Print the delivery note to go with the stock?')) printCptTransfer_(t); loadCpt_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+function openCptCount_() {
+  const list = cptData.products.slice().sort((a, b) => a.product.localeCompare(b.product));
+  mfgModal_('Cape Town stock-take', 'Count what is in the Cape Town freezer and type it in. Leave a product empty if you did not count it. The app changes Cape Town\'s stock to your count and keeps a record.',
+    `<div style="background:#fff4d6;border:2px solid #e0b84a;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-weight:700;">⚠ Count at the END of the day, once today's Cape Town deliveries have left. Count only stock that has been counted in (not what is still on the way).</div>
+    <input type="text" id="cpt-count-find" placeholder="Find a product…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
+    <div style="max-height:55vh;overflow:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th></tr>
+    ${list.map(p => `<tr data-ccount-row="${escapeHtml(p.product.toLowerCase())}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td><td class="num">${mfgQty_(p.onHand)}</td>
+      <td class="num"><input type="number" min="0" step="any" inputmode="decimal" data-ccount-product="${escapeHtml(p.product)}" data-ccount-record="${p.onHand}" style="width:100px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr>`).join('')}
+    </table></div>
+    <button class="btn-primary" id="cpt-count-save" style="margin-top:12px;width:100%;">Save count</button>`);
+  document.getElementById('cpt-count-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-ccount-row]').forEach(r => r.style.display = !q || r.getAttribute('data-ccount-row').includes(q) ? '' : 'none'); };
+  document.getElementById('cpt-count-save').onclick = () => {
+    const counts = [], diffs = [];
+    document.querySelectorAll('[data-ccount-product]').forEach(inp => {
+      const v = inp.value.trim();
+      if (v === '' || !(Number(v) >= 0)) return;
+      counts.push({ product: inp.getAttribute('data-ccount-product'), counted: Number(v) });
+      const df = Number(v) - Number(inp.getAttribute('data-ccount-record'));
+      if (df) diffs.push(inp.getAttribute('data-ccount-product') + ': ' + (df > 0 ? '+' : '') + mfgQty_(df));
+    });
+    if (!counts.length) { alert('Nothing counted yet.'); return; }
+    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to Cape Town\'s stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + '\n\nSave?')) return;
+    const btn = document.getElementById('cpt-count-save'); btn.disabled = true;
+    apiPost('blendidStockTake', { location: 'Cape Town', counts: counts }, { loadingLabel: 'Saving the count…' })
+      .then(r => { mfgCloseModal_(); alert('Cape Town stock-take saved: ' + r.counted + ' product(s), ' + r.changed.length + ' changed.'); loadCpt_(true); })
+      .catch(err => { alert(err.message); btn.disabled = false; });
+  };
+}
+// A4 delivery note that travels with the stock; Cape Town ticks / writes what arrived.
+function printCptTransfer_(t) {
+  const rec = t.status === 'Received';
+  document.getElementById('print-report').innerHTML = `<h1>Blendid → Daily Fruit Cape Town · transfer ${escapeHtml(t.id)}</h1>
+    <div class="pr-sub">Sent ${escapeHtml(fmtDateTimeFull(new Date(t.sentAt)))} by ${escapeHtml(t.sentBy)}${t.ref ? ' · ' + escapeHtml(t.ref) : ''}${t.notes ? ' · ' + escapeHtml(t.notes) : ''}${rec ? ' · counted in ' + escapeHtml(fmtDateTimeFull(new Date(t.receivedAt))) + ' by ' + escapeHtml(t.receivedBy) : ''}</div>
+    <table class="pr-table" style="width:100%;border-collapse:collapse;"><tr><th style="text-align:left;">Product</th><th style="text-align:left;">Batch</th><th style="text-align:left;">Best before</th><th style="text-align:right;">Sent</th><th style="text-align:right;">Arrived</th></tr>
+    ${t.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td>${escapeHtml(l.batchNo || '-')}</td><td>${escapeHtml(l.bestBefore || '')}</td><td style="text-align:right;">${mfgQty_(l.qtySent)}</td><td style="text-align:right;">${rec ? mfgQty_(l.qtyReceived) : '______'}</td></tr>`).join('')}
+    <tr><td colspan="3"><strong>Total</strong></td><td style="text-align:right;"><strong>${mfgQty_(t.units)}</strong></td><td style="text-align:right;">${rec ? '<strong>' + mfgQty_(t.unitsReceived) + '</strong>' : ''}</td></tr></table>
+    <div style="display:flex;gap:40px;margin-top:28px;font-size:11px;"><div>Loaded by: ____________________</div><div>Received by: ____________________</div><div>Date: ____________</div></div>`;
+  document.getElementById('print-page-style').textContent = '@page{ size:A4; margin:12mm; }';
+  document.body.setAttribute('data-print-target', 'report');
+  const back = () => { window.removeEventListener('afterprint', back); document.body.setAttribute('data-print-target', 'slip'); document.getElementById('print-page-style').textContent = '@page{ size:80mm auto; margin:0; }'; };
+  window.addEventListener('afterprint', back);
+  setTimeout(() => window.print(), 150);
+}
+
 /* ---------------- Production sub-tabs (28 Nov 2026) ---------------- */
 let prodSec = ['shift', 'products', 'bulk', 'batches'].indexOf(localStorage.getItem('bl_prod_sec')) >= 0 ? localStorage.getItem('bl_prod_sec') : 'shift';
 function setProdSec_(k) {
@@ -2087,6 +2372,10 @@ document.getElementById('mfg-receive-btn').onclick = () => openMfgReceive_();
 document.getElementById('mfg-bulkcount-btn').onclick = () => openMfgBulkCount_();
 document.getElementById('mfg-usage-btn').onclick = () => openMfgUsage_();
 document.querySelectorAll('[data-mfg-tab]').forEach(b => b.onclick = () => setMfgTab_(b.getAttribute('data-mfg-tab')));
+document.getElementById('cpt-refresh-btn').onclick = () => loadCpt_(true);
+document.getElementById('cpt-send-btn').onclick = () => { if (cptData) openCptSend_(); };
+document.getElementById('cpt-count-btn').onclick = () => { if (cptData) openCptCount_(); };
+document.getElementById('cpt-search').oninput = () => renderCpt_();
 document.querySelectorAll('[data-prod-sec]').forEach(b => b.onclick = () => setProdSec_(b.getAttribute('data-prod-sec')));
 setProdSec_(prodSec);
 document.getElementById('cost-refresh-btn').onclick = () => loadCost_(true);
