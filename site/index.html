@@ -2186,16 +2186,23 @@ function renderCpt_() {
   document.getElementById('cpt-customers-wrap').classList.toggle('hidden', !mgr);
   if (mgr) {
     document.getElementById('cpt-cust-count').textContent = d.cptCustomers + ' Cape Town';
-    document.getElementById('cpt-customers').innerHTML = `<p class="prep-meta" style="margin:0 0 6px;">Tick who Cape Town delivers. Their orders go on Cape Town's board and come off Cape Town's stock. New customers count as Jhb until placed.</p>
+    const ss = d.sageSync;
+    const sageTxt = !d.sageConnected ? `Blendid's own Sage connection is not set up yet - once it is, customers in the Sage category "${escapeHtml(d.sageCategory)}" are placed in Cape Town automatically. Until then place them here.`
+      : `Placed from their Sage category: "${escapeHtml(d.sageCategory)}" = Cape Town, every other Sage customer = Jhb (read daily, and hourly while a new customer is waiting). To move a customer, change its category in Sage.` +
+        (ss ? ` Last read ${escapeHtml(fmtTime(ss.at))}: ${ss.ok ? ss.customers + ' Sage customers, ' + ss.cpt + ' in Cape Town' + (ss.changedCount ? ' (' + ss.changedCount + ' changed)' : '') : '<span style="color:var(--crit);">failed - ' + escapeHtml(ss.error) + '</span>'}.` : ' Not read yet.') +
+        ` <a href="#" id="cpt-sage-read">Read from Sage now</a>`;
+    document.getElementById('cpt-customers').innerHTML = `<p class="prep-meta" style="margin:0 0 6px;">Their orders go on Cape Town's board and come off Cape Town's stock. ${sageTxt}</p>
       <input type="search" id="cpt-cust-find" placeholder="Find a customer…" style="width:100%;max-width:360px;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:6px;">
       <div style="max-height:420px;overflow:auto;"><table class="prep-table"><tr><th>Customer</th><th>Last order</th><th>Delivered by</th></tr>
       ${(d.customers || []).map(c => `<tr data-cust-row="${escapeHtml(c.customer.toLowerCase())}"><td>${escapeHtml(c.customer)}${c.set ? '' : ' <span style="color:var(--warn);font-weight:800;">new - which branch?</span>'}</td><td class="prep-meta">${c.lastOrder ? escapeHtml(mfgDate_(c.lastOrder)) : '-'}</td>
-        <td><select data-cust="${escapeHtml(c.customer)}" data-was="${c.set ? escapeHtml(c.branch) : ''}" style="padding:6px;border:2px solid var(--line);border-radius:8px;"><option ${c.branch === 'Jhb' ? 'selected' : ''}>Jhb</option><option ${c.branch === 'Cape Town' ? 'selected' : ''}>Cape Town</option></select></td></tr>`).join('')}</table></div>
+        <td>${c.fromSage ? `<strong>${escapeHtml(c.branch)}</strong> <span class="prep-meta">Sage category</span>` : `<select data-cust="${escapeHtml(c.customer)}" data-was="${c.set ? escapeHtml(c.branch) : ''}" style="padding:6px;border:2px solid var(--line);border-radius:8px;"><option ${c.branch === 'Jhb' ? 'selected' : ''}>Jhb</option><option ${c.branch === 'Cape Town' ? 'selected' : ''}>Cape Town</option></select>${d.sageConnected && c.set ? ' <span class="prep-meta">not found in Sage under this name</span>' : ''}`}</td></tr>`).join('')}</table></div>
       <button class="btn-primary" id="cpt-cust-save" style="margin-top:8px;">Save customers</button>`;
     document.getElementById('cpt-cust-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-cust-row]').forEach(r => r.style.display = !q || r.getAttribute('data-cust-row').includes(q) ? '' : 'none'); };
+    const sr = document.getElementById('cpt-sage-read');
+    if (sr) sr.onclick = (e) => { e.preventDefault(); apiPost('blendidCptSageSync', {}, { loadingLabel: 'Reading customers from Sage…', timeoutMs: 120000 }).then(() => { ordData = null; loadCpt_(true); }).catch(err => { alert(err.message); loadCpt_(true); }); };
     document.getElementById('cpt-cust-save').onclick = () => {
       const list = [...document.querySelectorAll('[data-cust]')].filter(x => x.value !== x.getAttribute('data-was')).map(x => ({ customer: x.getAttribute('data-cust'), branch: x.value }));
-      if (!list.length) { alert('Nothing changed.'); return; }
+      if (!list.length) { alert('Nothing changed here (Sage-placed customers change in Sage).'); return; }
       const btn = document.getElementById('cpt-cust-save'); btn.disabled = true;
       apiPost('blendidSetCustomerBranch', { customers: list }, { loadingLabel: 'Saving customers…' }).then(() => { ordData = null; loadCpt_(true); }).catch(err => { alert(err.message); btn.disabled = false; });
     };
