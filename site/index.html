@@ -712,7 +712,6 @@
     </div>
     <div class="result-box error hidden" id="login-error"></div>
     <button class="btn-confirm" id="login-btn" style="width:100%;padding:15px;font-size:17px;">Sign in</button>
-    <p class="lock-pw-link" style="margin:14px 0 0;"><a href="#" id="pw-change-link">Change my password</a></p>
   </div>
 </div>
 
@@ -728,6 +727,7 @@
   <div style="display:flex;align-items:center;gap:12px;"><img src="icons/logo-white.png?v=2026-11-29" alt="Blendid" style="height:30px;width:auto;display:block;"><span class="title tb-ops" style="font-size:13px;letter-spacing:3px;color:#c8b48f;">OPERATIONS</span></div>
   <div class="right">
     <span class="pill-btn" id="topbar-user-label"></span>
+    <button class="icon-btn" id="pw-change-btn" title="Change my password">🔑</button>
     <button class="icon-btn" id="logout-btn" title="Sign out">⎋</button>
     <button class="icon-btn hidden" id="admin-gear-btn" title="Admin">⚙</button>
   </div>
@@ -989,7 +989,7 @@ function submitLogin() {
   postNoLogin_({ action: 'blendidSignIn', userName: name, password: pw }).finally(endApiLoading_).then(res => {
     btn.disabled = false;
     if (!res.ok) { showLoginError_(res.error); return; }
-    if (res.data.mustChange || pwChangeWanted) { showSetPassword_(res.data.name, pw, !res.data.mustChange); return; }
+    if (res.data.mustChange) { showSetPassword_(res.data.name, pw, false); return; }
     startSession_(res.data);
   }).catch(err => { btn.disabled = false; showLoginError_(err.message); });
 }
@@ -2358,10 +2358,34 @@ document.getElementById('login-btn').onclick = submitLogin;
 document.getElementById('login-name').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
 document.getElementById('login-pin').addEventListener('keyup', e => { if (e.key === 'Enter') submitLogin(); });
 document.getElementById('pw-new2').addEventListener('keyup', e => { if (e.key === 'Enter') submitLogin(); });
-document.getElementById('pw-change-link').onclick = (e) => {
-  e.preventDefault(); resetLoginBox_(); pwChangeWanted = true;
-  document.getElementById('login-intro').textContent = 'Change your password: type your name and CURRENT password, tap Sign in, then choose the new one.';
-};
+// 30 Nov 2026 (Shane): change password from inside the app (🔑 in the top bar), not on the sign-in screen
+function openChangePassword_() {
+  const inp = 'width:100%;padding:10px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Change my password', userName + ' · at least 8 characters, letters and at least one number, not your name.',
+    `<div class="field"><label>Current password</label><input type="password" id="cpw-old" autocomplete="current-password" style="${inp}"></div>
+    <div class="field"><label>New password</label><input type="password" id="cpw-new" autocomplete="new-password" style="${inp}"></div>
+    <div class="field"><label>New password again</label><input type="password" id="cpw-new2" autocomplete="new-password" style="${inp}"></div>
+    <div class="result-box error hidden" id="cpw-error"></div>
+    <button class="btn-primary" id="cpw-save" style="width:100%;margin-top:6px;">Change password</button>`);
+  const err = m => { const e = document.getElementById('cpw-error'); e.textContent = m || ''; e.classList.toggle('hidden', !m); };
+  setTimeout(() => document.getElementById('cpw-old').focus(), 50);
+  document.getElementById('cpw-save').onclick = () => {
+    const o = document.getElementById('cpw-old').value, a = document.getElementById('cpw-new').value, b = document.getElementById('cpw-new2').value;
+    if (!o || !a) { err('Type your current and new password.'); return; }
+    if (a !== b) { err('The two new passwords are not the same.'); return; }
+    const btn = document.getElementById('cpw-save'); btn.disabled = true; err('');
+    beginApiLoading_('Saving password…');
+    postNoLogin_({ action: 'blendidSetPassword', userName: userName, password: o, newPassword: a }).finally(endApiLoading_).then(res => {
+      btn.disabled = false;
+      if (!res.ok) { err(res.error); return; }
+      // the old token dies with the old password: carry on with the new one (same shift)
+      userToken = res.data.token; sessionStorage.setItem('bl_user_token', userToken);
+      mfgCloseModal_(); alert('Password changed. Use the new one next time you sign in.');
+    }).catch(e2 => { btn.disabled = false; err(e2.message); });
+  };
+  document.getElementById('cpw-new2').addEventListener('keyup', e => { if (e.key === 'Enter') document.getElementById('cpw-save').click(); });
+}
+document.getElementById('pw-change-btn').onclick = openChangePassword_;
 document.getElementById('logout-btn').onclick = () => signOut('');
 document.getElementById('admin-gear-btn').onclick = openAdmin_;
 document.getElementById('prep-info-close-btn').onclick = mfgCloseModal_;
