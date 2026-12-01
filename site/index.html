@@ -895,10 +895,10 @@
 /* ===================== BLENDID OPERATIONS - own site (28 Nov 2026, Shane: "separate Blendid completely") =====================
    Talks ONLY to the Blendid Manufacturing app (BlendidMfgPrivate). Own logins with passwords (Auth.gs): sign in -> token,
    every call sends userName + token. Nothing here talks to the Daily Fruit Packing app. */
-const APP_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbyDFFw35FR4NXG_FSCeSrqFQDK8Y3fWTglsXqTTSmszSNJA5VM3k-c7u3H5niQxrJWH/exec' };
+const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-01.1';
+const SITE_VERSION = '2026-12-01.2';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
