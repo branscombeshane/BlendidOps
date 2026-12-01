@@ -896,6 +896,9 @@
    Talks ONLY to the Blendid Manufacturing app (BlendidMfgPrivate). Own logins with passwords (Auth.gs): sign in -> token,
    every call sends userName + token. Nothing here talks to the Daily Fruit Packing app. */
 const APP_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbyDFFw35FR4NXG_FSCeSrqFQDK8Y3fWTglsXqTTSmszSNJA5VM3k-c7u3H5niQxrJWH/exec' };
+// SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
+// version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
+const SITE_VERSION = '2026-12-01.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2429,6 +2432,31 @@ setInterval(() => { if (userToken && !document.hidden && mfgTab === 'prod') load
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'orders') loadOrders_(false); }, 60000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
+
+// New-version check: every 5 min, on coming back into view, and 20 s after load. Reloads only when quiet (no window open,
+// nothing being typed, no call in flight); otherwise tries again 30 s later.
+let siteNewVersion_ = '';
+function siteQuiet_() {
+  if (apiCallsInFlight > 0) return false;
+  if (document.querySelector('.modal-overlay:not(.hidden)')) return false;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+  return true;
+}
+function siteReloadIfQuiet_() {
+  if (!siteNewVersion_) return;
+  if (siteQuiet_()) { location.reload(); return; }
+  setTimeout(siteReloadIfQuiet_, 30000);
+}
+function siteVersionCheck_() {
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.version && j.version !== SITE_VERSION) { siteNewVersion_ = String(j.version); siteReloadIfQuiet_(); } })
+    .catch(() => {});
+}
+setInterval(siteVersionCheck_, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) siteVersionCheck_(); });
+setTimeout(siteVersionCheck_, 20000);
 </script>
 </body>
 </html>
