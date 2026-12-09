@@ -898,7 +898,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-01.2';
+const SITE_VERSION = '2026-12-09.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2190,7 +2190,9 @@ function renderCpt_() {
   if (mgr) {
     document.getElementById('cpt-cust-count').textContent = d.cptCustomers + ' Cape Town';
     const ss = d.sageSync;
-    const sageTxt = !d.sageConnected ? `Blendid's own Sage connection is not set up yet - once it is, customers in the Sage category "${escapeHtml(d.sageCategory)}" are placed in Cape Town automatically. Until then place them here.`
+    // 9 Dec 2026: Packing's Sage import marks every Blendid order with its customer's Sage category - that places them
+    const sageTxt = d.sageFromOrders && !d.sageConnected ? `Placed from their Sage category ("${escapeHtml(d.sageCategory)}" = Cape Town), read with each order by the order import. To move a customer, change its category in Sage. A customer with no order yet can be placed here by hand.`
+      : !d.sageConnected ? `Blendid's own Sage connection is not set up yet - once it is, customers in the Sage category "${escapeHtml(d.sageCategory)}" are placed in Cape Town automatically. Until then place them here.`
       : `Placed from their Sage category: "${escapeHtml(d.sageCategory)}" = Cape Town, every other Sage customer = Jhb (read daily, and hourly while a new customer is waiting). To move a customer, change its category in Sage.` +
         (ss ? ` Last read ${escapeHtml(fmtTime(ss.at))}: ${ss.ok ? ss.customers + ' Sage customers, ' + ss.cpt + ' in Cape Town' + (ss.changedCount ? ' (' + ss.changedCount + ' changed)' : '') : '<span style="color:var(--crit);">failed - ' + escapeHtml(ss.error) + '</span>'}.` : ' Not read yet.') +
         ` <a href="#" id="cpt-sage-read">Read from Sage now</a>`;
