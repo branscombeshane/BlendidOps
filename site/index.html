@@ -771,7 +771,7 @@
     <div id="ord-toprint"></div>
     <!-- 9 Dec 2026 (Shane): mark orders complete -->
     <div class="section-heading" style="margin-top:22px;">To complete <span class="count" id="ord-tocomplete-count">0</span></div>
-    <p class="prep-meta" style="margin:-4px 0 8px;">Slip printed - tap ✓ Complete once the order is packed and ready to go.</p>
+    <p class="prep-meta" style="margin:-4px 0 8px;">Slip printed, being prepared - tap ✓ Complete when the order is done and with dispatch.</p>
     <div id="ord-tocomplete"></div>
     <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Completed today</span> <span class="count" id="ord-printed-count">0</span>
       <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
@@ -902,7 +902,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-09.2';
+const SITE_VERSION = '2026-12-09.3';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1901,7 +1901,8 @@ function ordCardHtml_(o, printed) {
   const amended = o.amendedNote ? `<div class="order-notes" style="color:var(--crit);">Amended in Sage: ${escapeHtml(o.amendedNote)}</div>` : '';
   const stamps = (printed && o.printedAt ? `<div class="order-arrived">🖨 ${escapeHtml(o.printedBy)}${o.printedShift ? ' · ' + escapeHtml(o.printedShift) : ''} · ${fmtTime(o.printedAt)}${o.printCount > 1 ? ` · reprinted ${o.printCount - 1}× (last ${escapeHtml(o.lastPrintedBy)} ${fmtTime(o.lastPrintedAt)})` : ''}</div>` : '') +
     (done ? `<div class="order-arrived" style="color:var(--green);font-weight:700;">✓ Completed · ${escapeHtml(o.completedBy)}${o.completedShift ? ' · ' + escapeHtml(o.completedShift) : ''} · ${fmtTime(o.completedAt)}</div>` : '');
-  const btns = !printed ? `<button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}">🖨 Print slip</button>`
+  // 9 Dec 2026 (Shane): Print slip + Complete on every tile - the slip starts the order, Complete = done and with dispatch
+  const btns = !printed ? `<div style="display:flex;gap:8px;"><button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;">🖨 Print slip</button><button class="btn-secondary" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:1;">✓ Complete</button></div>`
     : done ? `<button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}">🖨 Reprint</button>`
     : `<div style="display:flex;gap:8px;"><button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;">🖨 Reprint</button><button class="assign-btn" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:2;">✓ Complete</button></div>`;
   return `<div class="order-card ${done ? 'assigned' : printed ? 'flag-ok' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
@@ -1984,6 +1985,7 @@ function ordFind_(id) { return ordData ? ordData.toPrint.concat(ordData.toComple
 function completeOrder_(id, undo) {
   const o = ordFind_(id);
   if (undo && !confirm('Undo "complete" on ' + (o ? o.sageRef : id) + '? It goes back to To complete.')) return;
+  if (!undo && o && !o.printedAt && !confirm(o.sageRef + ' has no slip printed yet. Mark it complete (done and with dispatch) anyway?')) return;
   apiPost('blendidCompleteOrder', { orderId: id, undo: !!undo }, { loadingLabel: undo ? 'Undoing…' : 'Completing…' })
     .then(() => { mfgCloseModal_(); loadOrders_(true); })
     .catch(err => { alert(err.message); loadOrders_(true); });
