@@ -769,7 +769,11 @@
     <div id="ord-branch-bar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 8px;"></div>
     <div id="ord-source" class="prep-meta" style="margin:-4px 0 10px;"></div>
     <div id="ord-toprint"></div>
-    <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Printed today</span> <span class="count" id="ord-printed-count">0</span>
+    <!-- 9 Dec 2026 (Shane): mark orders complete -->
+    <div class="section-heading" style="margin-top:22px;">To complete <span class="count" id="ord-tocomplete-count">0</span></div>
+    <p class="prep-meta" style="margin:-4px 0 8px;">Slip printed - tap ✓ Complete once the order is packed and ready to go.</p>
+    <div id="ord-tocomplete"></div>
+    <div class="section-heading" style="margin-top:22px;"><span id="ord-printed-label">Completed today</span> <span class="count" id="ord-printed-count">0</span>
       <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
     </div>
     <div id="ord-printed"></div>
@@ -898,7 +902,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-09.1';
+const SITE_VERSION = '2026-12-09.2';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1891,12 +1895,16 @@ function loadOrders_(manual) {
     .finally(() => { ordLoading = false; });
 }
 function ordCardHtml_(o, printed) {
-  const today = ordData.today;
+  const today = ordData.today, done = !!o.completedAt;
   const late = !printed && o.deliveryDate && o.deliveryDate < today;
   const due = !printed && o.deliveryDate === today;
   const amended = o.amendedNote ? `<div class="order-notes" style="color:var(--crit);">Amended in Sage: ${escapeHtml(o.amendedNote)}</div>` : '';
-  const stamps = printed ? `<div class="order-arrived">🖨 ${escapeHtml(o.printedBy)}${o.printedShift ? ' · ' + escapeHtml(o.printedShift) : ''} · ${fmtTime(o.printedAt)}${o.printCount > 1 ? ` · reprinted ${o.printCount - 1}× (last ${escapeHtml(o.lastPrintedBy)} ${fmtTime(o.lastPrintedAt)})` : ''}</div>` : '';
-  return `<div class="order-card ${printed ? 'assigned' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
+  const stamps = (printed && o.printedAt ? `<div class="order-arrived">🖨 ${escapeHtml(o.printedBy)}${o.printedShift ? ' · ' + escapeHtml(o.printedShift) : ''} · ${fmtTime(o.printedAt)}${o.printCount > 1 ? ` · reprinted ${o.printCount - 1}× (last ${escapeHtml(o.lastPrintedBy)} ${fmtTime(o.lastPrintedAt)})` : ''}</div>` : '') +
+    (done ? `<div class="order-arrived" style="color:var(--green);font-weight:700;">✓ Completed · ${escapeHtml(o.completedBy)}${o.completedShift ? ' · ' + escapeHtml(o.completedShift) : ''} · ${fmtTime(o.completedAt)}</div>` : '');
+  const btns = !printed ? `<button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}">🖨 Print slip</button>`
+    : done ? `<button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}">🖨 Reprint</button>`
+    : `<div style="display:flex;gap:8px;"><button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;">🖨 Reprint</button><button class="assign-btn" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:2;">✓ Complete</button></div>`;
+  return `<div class="order-card ${done ? 'assigned' : printed ? 'flag-ok' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
     <div class="order-card-head"><div>
       <div class="order-ref">${escapeHtml(o.sageRef)}</div>
       <div class="order-customer">${escapeHtml(o.customerName || '')}</div>
@@ -1907,7 +1915,7 @@ function ordCardHtml_(o, printed) {
       ${stamps}
     </div></div>
     <div class="item-summary"><span>${o.lines} item${o.lines === 1 ? '' : 's'}</span></div>
-    <button class="${printed ? 'btn-secondary' : 'assign-btn'}" data-ord-print="${escapeHtml(o.orderId)}">${printed ? '🖨 Reprint' : '🖨 Print slip'}</button>
+    ${btns}
   </div>`;
 }
 function renderOrderSource_() {
@@ -1948,11 +1956,12 @@ function renderOrders_() {
   renderOrderSource_();
   const q = document.getElementById('ord-search').value.trim().toLowerCase();
   const match = o => !q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q);
-  const tp = ordData.toPrint.filter(match), pr = ordData.printed.filter(match);
+  const tp = ordData.toPrint.filter(match), pr = (ordData.completed || []).filter(match), tc = (ordData.toComplete || []).filter(match);
   document.getElementById('ord-toprint-count').textContent = ordData.toPrint.length;
   document.getElementById('ord-tab-count').textContent = ordData.toPrint.length ? '(' + ordData.toPrint.length + ')' : '';
-  document.getElementById('ord-printed-count').textContent = ordData.printed.length;
-  document.getElementById('ord-printed-label').textContent = ordData.day === ordData.today ? 'Printed today' : 'Printed on ' + fmtDateLong(ordData.day);
+  document.getElementById('ord-printed-count').textContent = (ordData.completed || []).length;
+  document.getElementById('ord-tocomplete-count').textContent = (ordData.toComplete || []).length;
+  document.getElementById('ord-printed-label').textContent = ordData.day === ordData.today ? 'Completed today' : 'Completed on ' + fmtDateLong(ordData.day);
   if (!document.getElementById('ord-day').value) document.getElementById('ord-day').value = ordData.day;
   // To print, grouped by delivery day
   const groups = {};
@@ -1960,11 +1969,25 @@ function renderOrders_() {
   document.getElementById('ord-toprint').innerHTML = !tp.length ? `<div class="empty-board">${q ? 'No order matches.' : 'All slips printed 🎉'}</div>` :
     Object.keys(groups).sort().map(k => `<div class="prep-meta" style="font-weight:800;margin:10px 0 4px;">${k ? (k < ordData.today ? 'Overdue - ' : k === ordData.today ? 'Today - ' : '') + 'deliver ' + escapeHtml(fmtDateLong(k)) : 'No delivery date'} · ${groups[k].length}</div>
       <div class="order-grid">${groups[k].map(o => ordCardHtml_(o, false)).join('')}</div>`).join('');
-  document.getElementById('ord-printed').innerHTML = !pr.length ? '<div class="empty-board">No slips printed on this day.</div>' : `<div class="order-grid">${pr.map(o => ordCardHtml_(o, true)).join('')}</div>`;
+  const tcGroups = {};
+  tc.forEach(o => { const k = o.deliveryDate || ''; (tcGroups[k] = tcGroups[k] || []).push(o); });
+  document.getElementById('ord-tocomplete').innerHTML = !tc.length ? `<div class="empty-board">${q ? 'No order matches.' : 'Nothing waiting to be completed.'}</div>` :
+    Object.keys(tcGroups).sort().map(k => `<div class="prep-meta" style="font-weight:800;margin:10px 0 4px;">${k ? (k < ordData.today ? 'Overdue - ' : k === ordData.today ? 'Today - ' : '') + 'deliver ' + escapeHtml(fmtDateLong(k)) : 'No delivery date'} · ${tcGroups[k].length}</div>
+      <div class="order-grid">${tcGroups[k].map(o => ordCardHtml_(o, true)).join('')}</div>`).join('');
+  document.getElementById('ord-printed').innerHTML = !pr.length ? '<div class="empty-board">No orders completed on this day.</div>' : `<div class="order-grid">${pr.map(o => ordCardHtml_(o, true)).join('')}</div>`;
   document.querySelectorAll('[data-ord-print]').forEach(b => b.onclick = (e) => { e.stopPropagation(); printOrderSlip_(b.getAttribute('data-ord-print')); });
+  document.querySelectorAll('[data-ord-complete]').forEach(b => b.onclick = (e) => { e.stopPropagation(); completeOrder_(b.getAttribute('data-ord-complete'), false); });
   document.querySelectorAll('[data-ord]').forEach(c => c.onclick = () => openOrder_(c.getAttribute('data-ord')));
 }
-function ordFind_(id) { return ordData ? ordData.toPrint.concat(ordData.printed).find(o => o.orderId === id) : null; }
+function ordFind_(id) { return ordData ? ordData.toPrint.concat(ordData.toComplete || [], ordData.completed || [], ordData.printed).find(o => o.orderId === id) : null; }
+// 9 Dec 2026: mark an order complete (packed, ready to go); managers can undo
+function completeOrder_(id, undo) {
+  const o = ordFind_(id);
+  if (undo && !confirm('Undo "complete" on ' + (o ? o.sageRef : id) + '? It goes back to To complete.')) return;
+  apiPost('blendidCompleteOrder', { orderId: id, undo: !!undo }, { loadingLabel: undo ? 'Undoing…' : 'Completing…' })
+    .then(() => { mfgCloseModal_(); loadOrders_(true); })
+    .catch(err => { alert(err.message); loadOrders_(true); });
+}
 function openOrder_(id) {
   const o = ordFind_(id);
   if (!o) return;
@@ -1972,8 +1995,14 @@ function openOrder_(id) {
     `${o.notes ? `<p><strong>Notes:</strong> ${escapeHtml(o.notes)}</p>` : ''}
     <table class="prep-table"><tr><th>Product</th><th class="num">Qty</th></tr>${o.items.map(it => `<tr><td>${escapeHtml(it.description)}</td><td class="num"><strong>${escapeHtml(String(it.qty))}</strong>${it.unit ? ' ' + escapeHtml(it.unit) : ''}</td></tr>`).join('')}</table>
     ${o.printedAt ? `<p class="prep-meta">Slip printed by ${escapeHtml(o.printedBy)}${o.printedShift ? ' (' + escapeHtml(o.printedShift) + ')' : ''} ${fmtTime(o.printedAt)}${o.printCount > 1 ? ', reprinted ' + (o.printCount - 1) + '×' : ''}.</p>` : ''}
-    <button class="btn-primary" id="ord-modal-print" style="width:100%;margin-top:10px;">${o.printedAt ? '🖨 Reprint slip' : '🖨 Print slip'}</button>`);
+    ${o.completedAt ? `<p class="prep-meta" style="color:var(--green);font-weight:700;">✓ Completed by ${escapeHtml(o.completedBy)}${o.completedShift ? ' (' + escapeHtml(o.completedShift) + ')' : ''} ${fmtTime(o.completedAt)}.</p>` : ''}
+    <div style="display:flex;gap:8px;margin-top:10px;">
+      <button class="${o.printedAt && !o.completedAt ? 'btn-secondary' : 'btn-primary'}" id="ord-modal-print" style="flex:1;">${o.printedAt ? '🖨 Reprint slip' : '🖨 Print slip'}</button>
+      ${!o.completedAt ? '<button class="btn-primary" id="ord-modal-complete" style="flex:1;">✓ Complete</button>' : mfgCanManage_() ? '<button class="btn-secondary" id="ord-modal-undo" style="flex:1;">Undo complete</button>' : ''}
+    </div>`);
   document.getElementById('ord-modal-print').onclick = () => { mfgCloseModal_(); printOrderSlip_(id); };
+  const mc = document.getElementById('ord-modal-complete'); if (mc) mc.onclick = () => completeOrder_(id, false);
+  const mu = document.getElementById('ord-modal-undo'); if (mu) mu.onclick = () => completeOrder_(id, true);
 }
 function printOrderSlip_(id) {
   apiPost('blendidPrintSlip', { orderId: id }, { loadingLabel: 'Printing…' }).then(o => {
