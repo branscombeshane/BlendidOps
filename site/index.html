@@ -900,7 +900,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-09.4';
+const SITE_VERSION = '2026-12-09.5';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1901,7 +1901,7 @@ function ordCardHtml_(o, printed) {
     (done ? `<div class="order-arrived" style="color:var(--green);font-weight:700;">✓ Completed · ${escapeHtml(o.completedBy)}${o.completedShift ? ' · ' + escapeHtml(o.completedShift) : ''} · ${fmtTime(o.completedAt)}</div>` : '');
   // 9 Dec 2026 (Shane): Print slip + Complete on every tile - the slip starts the order, Complete = done and with dispatch
   const btns = done ? `<button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}">🖨 Print slip</button>`
-    : `<div style="display:flex;gap:8px;"><button class="${o.printedAt ? 'btn-secondary' : 'assign-btn'}" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;">🖨 Print slip</button><button class="${o.printedAt ? 'assign-btn' : 'btn-secondary'}" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:1;">✓ Complete</button></div>`;
+    : `<div style="display:flex;gap:8px;align-items:stretch;margin-top:12px;"><button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;margin:0;">🖨 Print slip</button><button class="assign-btn" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:1;margin:0;background:#e9e6e0;color:#111;">✓ Complete</button></div>`; // same look on every tile (Shane 9 Dec)
   return `<div class="order-card ${done ? 'assigned' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
     <div class="order-card-head"><div>
       <div class="order-ref">${escapeHtml(o.sageRef)}</div>
