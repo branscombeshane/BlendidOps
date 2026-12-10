@@ -815,7 +815,9 @@
       <input type="search" id="cpt-search" placeholder="Find a product…" style="margin-left:auto;padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
     </div>
     <div id="cpt-products"></div>
-    <div class="section-heading" style="margin-top:22px;">Transfers received</div>
+    <div class="section-heading" style="margin-top:22px;">Transfers received
+      <button class="btn-secondary" id="cpt-hist-btn" style="margin-left:auto;padding:6px 12px;font-size:13px;text-transform:none;letter-spacing:normal;">📜 Full history / CSV</button>
+    </div>
     <div id="cpt-recent"></div>
     <div id="cpt-customers-wrap" class="hidden">
       <div class="section-heading" style="margin-top:22px;">Customers - who delivers them <span class="count" id="cpt-cust-count"></span></div>
@@ -922,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.7';
+const SITE_VERSION = '2026-12-10.9';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2251,7 +2253,7 @@ function stockPrint_() {
 /* ---------------- CAPE TOWN (30 Nov 2026; server CapeTown.gs) ----------------
    Jhb sends stock down (managers), Cape Town counts it in, Cape Town customers' orders come off Cape Town's stock on their
    delivery day; the app suggests what to send (days of cover). Cape Town logins see only this and their orders. */
-let cptData = null, cptLoading = false, cptFilter = '';
+let cptData = null, cptLoading = false, cptFilter = '', cptCustDirty = false;
 function loadCpt_(manual) {
   if (!isBlendid_() || cptLoading) return;
   cptLoading = true;
@@ -2356,6 +2358,8 @@ function renderCpt_() {
     document.getElementById('cpt-cust-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('[data-cust-row]').forEach(r => r.style.display = !q || r.getAttribute('data-cust-row').includes(q) ? '' : 'none'); };
     const sr = document.getElementById('cpt-sage-read');
     if (sr) sr.onclick = (e) => { e.preventDefault(); apiPost('blendidCptSageSync', {}, { loadingLabel: 'Reading customers from Sage…', timeoutMs: 120000 }).then(() => { ordData = null; loadCpt_(true); }).catch(err => { alert(err.message); loadCpt_(true); }); };
+    cptCustDirty = false;
+    document.querySelectorAll('[data-cust]').forEach(x => x.addEventListener('change', () => { cptCustDirty = true; }));
     document.getElementById('cpt-cust-save').onclick = () => {
       const list = [...document.querySelectorAll('[data-cust]')].filter(x => x.value !== x.getAttribute('data-was')).map(x => ({ customer: x.getAttribute('data-cust'), branch: x.value }));
       if (!list.length) { alert('Nothing changed here (Sage-placed customers change in Sage).'); return; }
@@ -2365,9 +2369,67 @@ function renderCpt_() {
   }
   document.querySelectorAll('[data-cpt-receive]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openCptReceive_(b.getAttribute('data-cpt-receive')); });
   document.querySelectorAll('[data-cpt-transfer]').forEach(el => el.onclick = () => openCptTransfer_(el.getAttribute('data-cpt-transfer')));
+  const hb = document.getElementById('cpt-hist-btn'); if (hb) hb.onclick = openCptHistory_;
   document.querySelectorAll('[data-cpt-product]').forEach(el => el.onclick = () => openCptProduct_(el.getAttribute('data-cpt-product')));
 }
-function cptFind_(id) { return cptData.inTransit.concat(cptData.recent).find(t => t.id === id); }
+function cptFind_(id) { return cptData.inTransit.concat(cptData.recent, (cptHist && cptHist.transfers) || []).find(t => t.id === id); }
+// Full history of loads sent to Cape Town (10 Dec 2026, Shane): a date range (sent on), every load with its lines, totals, CSV.
+let cptHist = null;
+function openCptHistory_() {
+  const today = new Date().toLocaleDateString('en-CA');
+  const from = (cptHist && cptHist.from) || new Date(Date.now() - 89 * 86400000).toLocaleDateString('en-CA');
+  const to = (cptHist && cptHist.to) || today;
+  const inp = 'padding:8px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Loads sent to Cape Town', 'Every load sent between the two dates (by the day it was sent). Tap a load for its products and delivery note.',
+    `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="field" style="margin:0;"><label>Sent from</label><input type="date" id="cpt-h-from" value="${escapeHtml(from)}" max="${escapeHtml(today)}" style="${inp}"></div>
+      <div class="field" style="margin:0;"><label>to</label><input type="date" id="cpt-h-to" value="${escapeHtml(to)}" max="${escapeHtml(today)}" style="${inp}"></div>
+      <button class="btn-primary" id="cpt-h-go" style="padding:8px 14px;">Show</button>
+      <button class="btn-secondary" id="cpt-h-csv" style="padding:8px 14px;margin-left:auto;">⬇ CSV</button>
+    </div>
+    <div id="cpt-h-body"><p class="prep-meta">Loading…</p></div>`, true);
+  const go = () => {
+    document.getElementById('cpt-h-body').innerHTML = '<p class="prep-meta">Loading…</p>';
+    apiGet('getBlendidCptTransfers', { from: document.getElementById('cpt-h-from').value, to: document.getElementById('cpt-h-to').value }, { loadingLabel: 'Loading loads…' })
+      .then(d => { cptHist = d; renderCptHistory_(); })
+      .catch(err => { document.getElementById('cpt-h-body').innerHTML = '<p style="color:var(--crit);">' + escapeHtml(err.message) + '</p>'; });
+  };
+  document.getElementById('cpt-h-go').onclick = go;
+  document.getElementById('cpt-h-csv').onclick = () => { if (cptHist) cptHistCsv_(); else alert('Press Show first.'); };
+  go();
+}
+function renderCptHistory_() {
+  const d = cptHist, el = document.getElementById('cpt-h-body');
+  if (!el) return;
+  if (!d.transfers.length) { el.innerHTML = '<p class="prep-meta">No loads sent in this period.</p>'; return; }
+  const T = d.totals;
+  el.innerHTML = `<p style="font-weight:700;margin:0 0 8px;">${T.loads} load(s) · ${mfgQty_(T.units)} units sent · ${mfgQty_(T.received)} received${T.short ? ` · <span style="color:var(--crit);">${mfgQty_(T.short)} short</span>` : ''}</p>
+    <div style="max-height:45vh;overflow:auto;"><table class="prep-table"><tr><th>Load</th><th>Sent</th><th>Received</th><th class="num">Sent</th><th class="num">Arrived</th><th>Ref</th></tr>
+    ${d.transfers.map(t => `<tr data-cpt-h="${escapeHtml(t.id)}" style="cursor:pointer;${t.status === 'Cancelled' ? 'opacity:.55;' : ''}"><td><strong>${escapeHtml(t.id)}</strong>${t.status !== 'Received' ? `<br><span class="prep-meta">${escapeHtml(t.status.toLowerCase())}</span>` : ''}</td>
+      <td>${fmtTime(t.sentAt)}<br><span class="prep-meta">${escapeHtml(t.sentBy)}</span></td>
+      <td>${t.status === 'Received' ? fmtTime(t.receivedAt) + '<br><span class="prep-meta">' + escapeHtml(t.receivedBy) + '</span>' : '-'}</td>
+      <td class="num">${mfgQty_(t.units)}</td>
+      <td class="num">${t.status === 'Received' ? mfgQty_(t.unitsReceived) + (t.short ? `<br><span style="color:var(--crit);font-weight:700;">${mfgQty_(t.short)} short</span>` : '') : '-'}</td>
+      <td class="prep-meta">${escapeHtml(t.ref || '')}</td></tr>`).join('')}</table></div>
+    <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;">Per product (${d.products.length})</summary>
+      <table class="prep-table"><tr><th>Product</th><th class="num">Sent</th><th class="num">Received</th><th class="num">Short</th></tr>
+      ${d.products.map(p => `<tr><td>${escapeHtml(p.product)}</td><td class="num">${mfgQty_(p.sent)}</td><td class="num">${mfgQty_(p.received)}</td><td class="num"${p.short ? ' style="color:var(--crit);font-weight:700;"' : ''}>${p.short ? mfgQty_(p.short) : '-'}</td></tr>`).join('')}</table></details>`;
+  el.querySelectorAll('[data-cpt-h]').forEach(r => r.onclick = () => openCptTransfer_(r.getAttribute('data-cpt-h')));
+}
+function cptHistCsv_() {
+  const head = ['Load', 'Status', 'Sent', 'Sent by', 'Truck / waybill', 'Notes', 'Received', 'Received by', 'Product', 'Batch', 'Best before', 'Qty sent', 'Qty received', 'Short'];
+  const rows = [];
+  cptHist.transfers.forEach(t => t.lines.forEach(l => {
+    const rec = t.status === 'Received';
+    rows.push([t.id, t.status, t.sentAt ? fmtTime(t.sentAt) : '', t.sentBy, t.ref, t.notes, rec ? fmtTime(t.receivedAt) : '', t.receivedBy, l.product, l.batchNo, l.bestBefore,
+      l.qtySent, rec ? l.qtyReceived : '', rec ? Math.round((l.qtySent - (l.qtyReceived || 0)) * 1000) / 1000 : '']);
+  }));
+  const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
+  a.download = 'Blendid loads to Cape Town ' + cptHist.from + ' to ' + cptHist.to + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function openCptProduct_(key) {
   const p = cptData.products.find(x => x.key === key);
   if (!p) return;
@@ -2625,6 +2687,13 @@ if (userToken) showApp_(); else signOut('');
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'prod') loadMfg_(false); }, 300000);
 // order board: new orders arrive from Sage every ~10 min - look every minute while it is open
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'orders') loadOrders_(false); }, 60000);
+// 10 Dec 2026 (Shane: Robyn logged a load to Cape Town, the On the way tile stayed 0 until a refresh): the Cape Town and Stock
+// tabs look again every minute while open, and whatever tab is open looks again as soon as the app comes back into view.
+// Never while a window is open or customers are being changed (a re-draw would lose what was typed).
+const quietRefreshOk_ = () => userToken && !document.hidden && document.getElementById('prep-info-modal').classList.contains('hidden')
+  && !cptCustDirty;
+setInterval(() => { if (quietRefreshOk_() && (mfgTab === 'cpt' || mfgTab === 'stock')) loadMfg_(false); }, 60000);
+document.addEventListener('visibilitychange', () => { if (quietRefreshOk_()) loadMfg_(false); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 
