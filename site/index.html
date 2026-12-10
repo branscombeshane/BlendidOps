@@ -924,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.11';
+const SITE_VERSION = '2026-12-10.12';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2158,7 +2158,7 @@ function loadStock_(manual) {
 }
 function stkShown_() {
   const q = document.getElementById('stk-search').value.trim().toLowerCase();
-  const prods = stkData.products.filter(p => (p.onHand !== 0 || p.noStockSent || p.atCpt || p.inTransit) && (!q || (p.product + ' ' + p.batches.map(b => b.batchNo).join(' ')).toLowerCase().includes(q)))
+  const prods = stkData.products.filter(p => (p.onHand !== 0 || p.noStockSent || p.atCpt || p.inTransit || p.dailyRate > 0 || p.waiting > 0) && (!q || (p.product + ' ' + p.batches.map(b => b.batchNo).join(' ')).toLowerCase().includes(q)))
     .filter(p => stkFilter !== 'expiring' || p.expiring30 > 0).filter(p => stkFilter !== 'nostock' || p.noStockSent > 0);
   const lots = stkData.lots.filter(l => !q || (l.fruit + ' ' + l.lotNo + ' ' + l.farm).toLowerCase().includes(q));
   return { prods, lots };
@@ -2183,17 +2183,46 @@ function renderStock_() {
     : `<p class="prep-meta">Stock record since the stock-take on ${escapeHtml(mfgDate_(d.stockStartDay))}. Orders come off when they are completed; batches add to it.${money && T.unpriced ? ` ${T.unpriced} item(s) have no cost price (no recipe / ingredient price) - left out of the value.` : ''}</p>`;
   const { prods, lots } = stkShown_();
   const cptCols = !!(T.cptUnits || T.transitUnits);
-  const bbTxt = p => !p.nextBestBefore ? '' : (() => { const b = p.batches[0]; return `<span style="${b.daysLeft !== null && b.daysLeft <= 30 ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(p.nextBestBefore))}${b.daysLeft !== null && b.daysLeft <= 60 ? ` (${b.daysLeft} d)` : ''}</span>`; })();
+  // 10 Dec 2026 (Shane: same as the Cape Town table): grouped by how long Jhb's stock lasts, days as a badge, one "counted" line
+  const lastAt = prods.reduce((a, p) => p.lastCount && (!a || p.lastCount.at > a.at) ? p.lastCount : a, null);
+  const q1 = v => mfgQty_(Math.round(v * 10) / 10);
+  const lasts = p => {
+    if (p.cover === null || p.cover === undefined) return '<span class="prep-meta">no sales</span>';
+    const c = p.cover, txt = c <= 0 ? 'Out' : c < 1 ? '< 1 day' : Math.floor(c) + (Math.floor(c) === 1 ? ' day' : ' days');
+    const col = c < 3 ? 'background:#fdecea;color:var(--crit);' : c < 7 ? 'background:#fff4e0;color:#a35f00;' : 'background:#e8f5ec;color:#1d6b3a;';
+    return `<span style="${col}font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap;">${txt}</span>`;
+  };
+  const bbTxt = p => {
+    if (!p.nextBestBefore) return '<span class="prep-meta">-</span>';
+    const b = p.batches[0], soon = b.daysLeft !== null && b.daysLeft <= 30;
+    return `<span style="${soon ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(p.nextBestBefore))}</span>${b.daysLeft !== null && b.daysLeft <= 60 ? `<br><span class="prep-meta" style="${soon ? 'color:var(--crit);' : ''}">in ${b.daysLeft} d</span>` : ''}`;
+  };
+  const band = p => p.short || (p.cover !== null && p.cover !== undefined && p.cover <= 0) || (p.onHand <= 0 && p.dailyRate > 0) ? 0
+    : p.cover === null || p.cover === undefined ? 3 : p.cover < 3 ? 1 : p.cover < 7 ? 2 : 3;
+  const bands = [['Out of stock / short for orders', 'var(--crit)'], ['Under 3 days', 'var(--crit)'], ['Under a week', '#a35f00'], ['Enough', 'var(--muted, #777)']];
+  const num = 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding:8px 10px;';
+  const nCols = 5 + (cptCols ? 1 : 0) + (money ? 1 : 0);
+  const rowHtml = (p, i) => `<tr data-stk-product="${escapeHtml(p.key)}" style="cursor:pointer;${p.short ? 'background:#fdecea;' : i % 2 ? 'background:#faf8f4;' : ''}">
+      <td style="padding:8px 10px;"><strong>${escapeHtml(p.product)}</strong>${p.active === false ? ' <span class="prep-meta">(not a stock item)</span>' : ''}
+        ${p.waiting ? `<br><span class="prep-meta" style="${p.short ? 'color:var(--crit);font-weight:700;' : ''}">${mfgQty_(p.waiting)} on orders waiting${p.short ? ' - not enough' : ''}</span>` : ''}
+        ${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record</span>` : ''}
+        ${p.batches.length ? `<br><span class="prep-meta">${p.batches.length} batch${p.batches.length === 1 ? '' : 'es'}</span>` : ''}
+        ${p.lastCount && lastAt && p.lastCount.at !== lastAt.at ? `<span class="prep-meta"> · counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td>
+      <td style="${num}"><span style="font-size:17px;font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</span></td>
+      <td style="${num}">${p.dailyRate ? q1(p.dailyRate) : '<span class="prep-meta">-</span>'}</td>
+      <td style="${num}">${lasts(p)}</td>
+      <td style="${num}">${bbTxt(p)}</td>
+      ${cptCols ? `<td style="${num}">${p.atCpt || p.inTransit ? `${mfgQty_(p.atCpt || 0)}${p.inTransit ? `<br><span class="prep-meta">+${mfgQty_(p.inTransit)} on the way</span>` : ''}` : '<span class="prep-meta">-</span>'}</td>` : ''}
+      ${money ? `<td style="${num}">${p.value === null || p.value === undefined ? (p.onHand > 0 && p.unitCost === null ? '<span class="prep-meta">no cost</span>' : '<span class="prep-meta">-</span>') : costR_(p.value)}${p.unitCost !== null && p.unitCost !== undefined && p.onHand > 0 ? `<br><span class="prep-meta">${costR_(p.unitCost)} each</span>` : ''}</td>` : ''}</tr>`;
+  const groups = [0, 1, 2, 3].map(b => prods.filter(p => band(p) === b)).map((list, b) => !list.length ? '' :
+    `<tr><td colspan="${nCols}" style="padding:14px 10px 6px;border-bottom:2px solid ${bands[b][1]};color:${bands[b][1]};font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:12px;">${bands[b][0]} · ${list.length}</td></tr>` + list.map(rowHtml).join('')).join('');
   document.getElementById('stk-products').innerHTML = !prods.length ? '<p class="prep-meta">Nothing on hand' + (stkFilter ? ' for this filter' : '') + '.</p>' :
-    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand${cptCols ? ' Jhb' : ''}</th>${cptCols ? '<th class="num">Cape Town</th><th class="num">On the way</th>' : ''}<th>Batches</th><th>Next best-before</th><th>Last counted</th>${money ? '<th class="num">Cost each</th><th class="num">Value</th>' : ''}</tr>
-    ${prods.map(p => `<tr data-stk-product="${escapeHtml(p.key)}" style="cursor:pointer;">
-      <td><strong>${escapeHtml(p.product)}</strong>${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record</span>` : ''}${p.active ? '' : '<br><span class="prep-meta">not a stock item</span>'}</td>
-      <td class="num" style="font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</td>
-      ${cptCols ? `<td class="num">${p.atCpt ? mfgQty_(p.atCpt) : '-'}</td><td class="num">${p.inTransit ? mfgQty_(p.inTransit) : '-'}</td>` : ''}
-      <td>${p.batches.length}</td><td>${bbTxt(p)}</td>
-      <td class="prep-meta">${p.lastCount ? escapeHtml(fmtTime(p.lastCount.at)) + ' · ' + escapeHtml(p.lastCount.by) : '-'}</td>
-      ${money ? `<td class="num">${p.unitCost === null ? '<span class="prep-meta">-</span>' : costR_(p.unitCost)}</td><td class="num">${p.value === null ? '-' : costR_(p.value)}</td>` : ''}</tr>`).join('')}
-    ${money ? `<tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(prods.reduce((a, p) => a + Math.max(0, p.onHand), 0))}</strong></td><td colspan="${cptCols ? 6 : 4}"></td><td class="num"><strong>${costR_(prods.reduce((a, p) => a + (p.value || 0), 0))}</strong></td></tr>` : ''}</table></div>
+    `${lastAt ? `<p class="prep-meta" style="margin:0 0 6px;">Jhb freezer as counted ${escapeHtml(fmtTime(lastAt.at))}${lastAt.by ? ' by ' + escapeHtml(lastAt.by) : ''}, plus batches made and less orders completed since. Sells a day = Jhb customers (Cape Town's sales come off Cape Town's stock). Tap a product for its batches.</p>` : `<p class="prep-meta" style="margin:0 0 6px;">Sells a day = Jhb customers (Cape Town's sales come off Cape Town's stock). Tap a product for its batches.</p>`}
+    <div style="overflow-x:auto;"><table class="prep-table" style="border-collapse:collapse;max-width:1100px;"><tr>
+      <th style="padding:8px 10px;min-width:260px;">Product</th><th style="${num}">In Jhb</th><th style="${num}">Sells a day</th><th style="${num}">Lasts</th><th style="${num}">Next best-before</th>
+      ${cptCols ? `<th style="${num}">Cape Town</th>` : ''}${money ? `<th style="${num}">Value</th>` : ''}</tr>
+    ${groups}
+    ${money ? `<tr><td style="padding:10px;border-top:2px solid var(--line);"><strong>Total</strong></td><td style="${num}border-top:2px solid var(--line);"><strong>${mfgQty_(prods.reduce((a, p) => a + Math.max(0, p.onHand), 0))}</strong></td><td colspan="${nCols - 3}" style="border-top:2px solid var(--line);"></td><td style="${num}border-top:2px solid var(--line);"><strong>${costR_(prods.reduce((a, p) => a + (p.value || 0), 0))}</strong></td></tr>` : ''}</table></div>
     ${cptCols ? `<p class="prep-meta">Value = Jhb freezer.${money && T.cptValue ? ' Cape Town + on the way: ' + costR_(T.cptValue) + ' more at cost.' : ''} Cape Town details on the Cape Town tab.</p>` : ''}`;
   document.querySelectorAll('[data-stk-product]').forEach(el => el.onclick = () => openStockProduct_(el.getAttribute('data-stk-product')));
   document.getElementById('stk-bulk').innerHTML = !lots.length ? '<p class="prep-meta">No bulk fruit on record.</p>' :
@@ -2215,7 +2244,8 @@ function openStockProduct_(key) {
   document.querySelectorAll('[data-stk-batch]').forEach(el => el.onclick = () => openMfgBatch_(el.getAttribute('data-stk-batch')));
 }
 function stockRows_() {
-  const { prods, lots } = stkShown_(), money = stkData.withMoney;
+  const { lots } = stkShown_(), money = stkData.withMoney;
+  const prods = stkShown_().prods.filter(p => p.onHand !== 0 || p.noStockSent || p.batches.length);
   const head = ['Type', 'Product / fruit', 'Batch / lot', 'Qty', 'Unit', 'Best before / received', 'Where'].concat(money ? ['Cost each', 'Value'] : []);
   const rows = [];
   prods.forEach(p => {
