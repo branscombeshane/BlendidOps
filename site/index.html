@@ -922,7 +922,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.2';
+const SITE_VERSION = '2026-12-10.3';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1117,6 +1117,9 @@ function renderAdmin_(d) {
       <label class="prep-meta">Temporary password (6+)<br><input id="adm-new-pw" style="${inp}"></label>
       <button class="btn-primary" id="adm-add">Add</button>
     </div>
+    <h3 style="margin:18px 0 4px;font-size:15px;">E-mail alerts</h3>
+    <p class="prep-meta" style="margin:0 0 6px;">Alerts go out from <strong>Alert - Blendid &lt;alerts@blendid.co.za&gt;</strong> once blendid.co.za is verified in Resend.${d.mail ? ` Last e-mail ${escapeHtml(fmtTime(d.mail.at))} to ${escapeHtml(d.mail.to || '')}: ${d.mail.ok ? '<span style="color:var(--green);font-weight:700;">sent ✓</span>' : '<span style="color:var(--crit);font-weight:700;">not sent - ' + escapeHtml(d.mail.error || '') + '</span>'}` : ' Nothing sent yet.'}</p>
+    <div style="display:flex;gap:8px;"><input id="adm-mail-to" type="email" placeholder="Your e-mail address" style="flex:1;${inp}"><button class="btn-secondary" id="adm-mail-test">Send a test e-mail</button></div>
     <h3 style="margin:18px 0 4px;font-size:15px;">Shifts (picked after signing in)</h3>
     <table class="prep-table">${d.shifts.map(s => `<tr><td>${escapeHtml(s.name)}</td><td><label class="prep-meta"><input type="checkbox" data-adm-shift="${escapeHtml(s.name)}" ${s.active ? 'checked' : ''}> in use</label></td></tr>`).join('')}</table>
     <div style="display:flex;gap:8px;margin-top:6px;"><input id="adm-new-shift" placeholder="New shift, e.g. Blendid Saturday" style="flex:1;${inp}"><button class="btn-secondary" id="adm-add-shift">Add shift</button></div>`, true);
@@ -1134,6 +1137,14 @@ function renderAdmin_(d) {
   });
   document.getElementById('adm-add').onclick = () => after(apiPost('blendidSaveUser', { name: document.getElementById('adm-new-name').value.trim(), role: document.querySelector('.adm-new-role').value, active: true, tempPassword: document.getElementById('adm-new-pw').value }, { loadingLabel: 'Adding…' }));
   document.querySelectorAll('[data-adm-shift]').forEach(cb => cb.onchange = () => after(apiPost('blendidSaveShift', { name: cb.getAttribute('data-adm-shift'), active: cb.checked }, { loadingLabel: 'Saving…' })));
+  // 10 Dec 2026: test the alerts address; the result shows above once the server has tried
+  document.getElementById('adm-mail-test').onclick = () => {
+    const to = document.getElementById('adm-mail-to').value.trim();
+    if (!to) { alert('Type an e-mail address.'); return; }
+    apiPost('blendidTestEmail', { to: to }, { loadingLabel: 'Sending…' })
+      .then(() => apiGet('getBlendidAdmin', {}, { loadingLabel: 'Checking…' })).then(d2 => { renderAdmin_(d2); const m = d2.mail; alert(m && m.ok ? 'Test e-mail sent to ' + to + ' - check the inbox (and spam).' : 'Not sent: ' + ((m && m.error) || 'unknown')); })
+      .catch(err => alert(err.message));
+  };
   document.getElementById('adm-add-shift').onclick = () => after(apiPost('blendidSaveShift', { name: document.getElementById('adm-new-shift').value.trim(), active: true }, { loadingLabel: 'Adding…' }));
 }
 
