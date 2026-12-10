@@ -924,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.12';
+const SITE_VERSION = '2026-12-10.13';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1188,20 +1188,36 @@ function renderMfg_() {
     tile('low', low.length, 'Under 3 days of stock', 'Will run out within 3 days of normal sales. Tap to list them.', low.length ? 'warn' : '') +
     tile('pick', mfgData.unpicked, 'Orders open', 'Not completed yet. Tap to go to them.', '');
   const shown = mfgFilter === 'make' ? toMake : mfgFilter === 'short' ? short : mfgFilter === 'low' ? low : list;
-  const coverTxt = p => p.cover === null ? '<span class="prep-meta">no sales</span>' : `<span style="${p.cover < 3 ? 'color:var(--crit);font-weight:800;' : p.cover < 7 ? 'color:var(--warn);font-weight:800;' : ''}">${mfgQty_(p.cover)} d</span>`;
+  // 10 Dec 2026 (Shane: same as the Cape Town and Stock tables): grouped by how long stock lasts, days as a badge
+  const q1 = v => mfgQty_(Math.round(v * 10) / 10);
+  const lasts = p => {
+    if (p.cover === null || p.cover === undefined) return '<span class="prep-meta">no sales</span>';
+    const c = p.cover, txt = c <= 0 ? 'Out' : c < 1 ? '< 1 day' : Math.floor(c) + (Math.floor(c) === 1 ? ' day' : ' days');
+    const col = c < 3 ? 'background:#fdecea;color:var(--crit);' : c < 7 ? 'background:#fff4e0;color:#a35f00;' : 'background:#e8f5ec;color:#1d6b3a;';
+    return `<span style="${col}font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap;">${txt}</span>`;
+  };
+  const band = p => p.short || (p.cover !== null && p.cover !== undefined && p.cover <= 0) ? 0 : p.cover === null || p.cover === undefined ? 3 : p.cover < 3 ? 1 : p.cover < 7 ? 2 : 3;
+  const bands = [['Out of stock / short for orders', 'var(--crit)'], ['Under 3 days', 'var(--crit)'], ['Under a week', '#a35f00'], ['Enough', 'var(--muted, #777)']];
+  const num = 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding:8px 10px;';
+  const rowHtml = (p, i) => `<tr data-mfg-product="${escapeHtml(p.key)}" style="cursor:pointer;${p.short ? 'background:#fdecea;' : i % 2 ? 'background:#faf8f4;' : ''}">
+      <td style="padding:8px 10px;"><strong>${escapeHtml(p.product)}</strong>
+        ${p.needed ? `<br><span class="prep-meta" style="${p.short ? 'color:var(--crit);font-weight:700;' : ''}">${mfgQty_(p.needed)} on orders waiting${p.short ? ' - not enough' : ''}</span>` : ''}
+        ${p.madeToday ? `<br><span class="prep-meta" style="color:#1d6b3a;font-weight:700;">${mfgQty_(p.madeToday)} made today</span>` : ''}
+        ${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record - count it</span>` : ''}
+        ${p.batches.length ? `<br><span class="prep-meta">next best-before ${escapeHtml(mfgDate_(p.batches[0].bestBefore))}</span>` : ''}</td>
+      <td style="${num}"><span style="font-size:17px;font-weight:800;">${mfgQty_(p.inStock)}</span>${p.atCpt || p.inTransit ? `<br><span class="prep-meta">Jhb ${mfgQty_(p.jhbStock || 0)}${p.atCpt ? ' · Cape Town ' + mfgQty_(p.atCpt) : ''}${p.inTransit ? ' · on the way ' + mfgQty_(p.inTransit) : ''}</span>` : ''}</td>
+      <td style="${num}">${p.dailyRate ? q1(p.dailyRate) : '<span class="prep-meta">-</span>'}</td>
+      <td style="${num}">${lasts(p)}</td>
+      <td style="${num}">${mfgQty_(p.minStock)}<br><span class="prep-meta">${p.minSource === 'set' ? 'set' : 'auto'}</span></td>
+      <td style="${num}">${p.suggest > 0 ? `<span style="font-size:17px;font-weight:800;color:var(--crit);">${mfgQty_(p.suggest)}</span>${p.runs ? `<br><span class="prep-meta">${p.runs} run${p.runs === 1 ? '' : 's'} of ${mfgQty_(p.runSize)}</span>` : ''}` : '<span class="prep-meta">-</span>'}</td>
+      <td style="${num}">${p.suggest > 0 ? `<button class="btn-secondary" data-mfg-make="${escapeHtml(p.key)}" style="padding:4px 10px;font-size:13px;white-space:nowrap;">+ Log</button>` : ''}</td></tr>`;
+  const groups = [0, 1, 2, 3].map(b => shown.filter(p => band(p) === b)).map((list, b) => !list.length ? '' :
+    `<tr><td colspan="7" style="padding:14px 10px 6px;border-bottom:2px solid ${bands[b][1]};color:${bands[b][1]};font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:12px;">${bands[b][0]} · ${list.length}</td></tr>` + list.map(rowHtml).join('')).join('');
   document.getElementById('mfg-planner').innerHTML = !shown.length ? '<p class="prep-meta">Nothing here.</p>' :
-    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">Days of stock</th><th class="num">In stock</th><th class="num">Orders waiting</th><th class="num">Minimum</th><th class="num">Run size</th><th class="num">Make</th><th class="num">Made today</th><th></th></tr>
-    ${shown.map(p => `<tr data-mfg-product="${escapeHtml(p.key)}" style="cursor:pointer;">
-      <td><strong>${escapeHtml(p.product)}</strong>${p.batches.length ? `<br><span class="prep-meta">next best-before ${escapeHtml(mfgDate_(p.batches[0].bestBefore))}</span>` : ''}${p.noStockSent ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(p.noStockSent)} sent with no stock on record - count it</span>` : ''}</td>
-      <td class="num">${coverTxt(p)}</td>
-      <td class="num">${mfgQty_(p.inStock)}</td>
-      <td class="num" ${p.short ? 'style="color:var(--crit);font-weight:800;"' : ''}>${mfgQty_(p.needed)}</td>
-      <td class="num">${mfgQty_(p.minStock)} <span class="prep-meta">${p.minSource === 'set' ? 'set' : 'auto'}</span></td>
-      <td class="num">${p.runSize ? mfgQty_(p.runSize) : '<span class="prep-meta">-</span>'}</td>
-      <td class="num" style="font-weight:800;${p.suggest > 0 ? 'color:var(--crit);' : ''}">${p.suggest > 0 ? mfgQty_(p.suggest) + (p.runs ? `<br><span class="prep-meta">${p.runs} run${p.runs === 1 ? '' : 's'}</span>` : '') : '-'}</td>
-      <td class="num">${p.madeToday ? mfgQty_(p.madeToday) : '-'}</td>
-      <td class="num">${p.suggest > 0 ? `<button class="btn-secondary" data-mfg-make="${escapeHtml(p.key)}" style="padding:4px 10px;font-size:13px;white-space:nowrap;">+ Log</button>` : ''}</td></tr>`).join('')}
-    </table></div><p class="prep-meta">Sorted by what runs out first. Days of stock = (in stock − orders waiting) ÷ average daily sales. Make = orders waiting + minimum − in stock, rounded up to whole runs. Minimum = ${mfgDemandText_()}; "set" = a manager's override. Tap a product for its batches, orders and settings${mfgCanManage_() ? ' (minimum, run size, shelf life)' : ''}.
+    `<div style="overflow-x:auto;"><table class="prep-table" style="border-collapse:collapse;max-width:1100px;"><tr>
+      <th style="padding:8px 10px;min-width:260px;">Product</th><th style="${num}">In stock</th><th style="${num}">Sells a day</th><th style="${num}">Lasts</th><th style="${num}">Minimum</th><th style="${num}">Make</th><th></th></tr>
+    ${groups}
+    </table></div><p class="prep-meta">Most urgent first. In stock = Jhb + Cape Town + on the way (one company view). Lasts = (in stock − orders waiting) ÷ sales a day. Make = orders waiting + minimum − in stock, rounded up to whole runs. Minimum = ${mfgDemandText_()}; "set" = a manager's override. Tap a product for its batches, orders and settings${mfgCanManage_() ? ' (minimum, run size, shelf life)' : ''}.
     </p>`;
   // 27 Nov 2026: stock record status (server: first stock-take starts it; orders come off stock on their delivery day).
   document.getElementById('mfg-planner').insertAdjacentHTML('afterbegin', mfgData.stockStartDay
