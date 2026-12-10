@@ -760,6 +760,27 @@
   </div>
   <!-- 28 Nov 2026: order board (server Orders.gs) - orders imported by the Packing app, slips printed here -->
   <div id="mfg-orders" class="hidden">
+    <!-- 10 Dec 2026 (Shane): order history - previous days -->
+    <div style="display:flex;gap:6px;margin:0 0 12px;border-bottom:2px solid var(--line);padding-bottom:8px;">
+      <button class="btn-primary" data-ord-view="board" style="padding:6px 14px;font-size:14px;text-transform:none;letter-spacing:normal;">Board</button>
+      <button class="btn-secondary" data-ord-view="history" style="padding:6px 14px;font-size:14px;text-transform:none;letter-spacing:normal;">History</button>
+    </div>
+    <div id="ord-history" class="hidden">
+      <div class="section-heading">Order history
+        <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center;text-transform:none;letter-spacing:normal;">
+          <select id="oh-mode" style="padding:7px;border:2px solid var(--line);border-radius:8px;font-size:14px;"><option value="delivery">Delivered on</option><option value="completed">Completed on</option></select>
+          <button class="btn-secondary" id="oh-prev" title="Day before" style="padding:6px 10px;">◀</button>
+          <input type="date" id="oh-day" style="padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;font-weight:600;">
+          <button class="btn-secondary" id="oh-next" title="Day after" style="padding:6px 10px;">▶</button>
+          <input type="search" id="oh-search" placeholder="Invoice or customer…" style="padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;">
+          <button class="btn-secondary" id="oh-csv" style="padding:6px 12px;">⬇ CSV</button>
+        </span>
+      </div>
+      <div id="oh-branch" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 8px;"></div>
+      <div class="prep-stats" id="oh-stats"></div>
+      <div id="oh-list"></div>
+    </div>
+    <div id="ord-board">
     <div class="section-heading">Orders <span class="count" id="ord-toprint-count">0</span>
       <span style="margin-left:auto;display:flex;gap:8px;">
         <input type="search" id="ord-search" placeholder="Search invoice or customer…" style="padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
@@ -775,6 +796,7 @@
       <input type="date" id="ord-day" style="margin-left:auto;padding:6px 8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;font-weight:600;">
     </div>
     <div id="ord-printed"></div>
+    </div>
   </div>
   <!-- 30 Nov 2026: Cape Town distribution (server CapeTown.gs) - stock sent down from Jhb, received, counted, delivered by DF Cape Town -->
   <div id="mfg-cpt" class="hidden">
@@ -900,7 +922,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-09.5';
+const SITE_VERSION = '2026-12-10.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1131,7 +1153,7 @@ function mfgModal_(title, sub, html, wide) {
 function mfgCloseModal_() { document.getElementById('prep-info-modal').classList.add('hidden'); }
 function loadMfg_(manual) {
   if (mfgTab === 'cost') { loadCost_(manual); return; }
-  if (mfgTab === 'orders') { loadOrders_(manual); return; }
+  if (mfgTab === 'orders') { if (ordView === 'history') loadOrdHistory_(manual); else loadOrders_(manual); return; }
   if (mfgTab === 'stock') { loadStock_(manual); return; }
   if (mfgTab === 'cpt') { loadCpt_(manual); return; }
   if (!isBlendid_() || mfgLoading) return;
@@ -1873,6 +1895,85 @@ function openMfgBatch_(batchNo) {
    Same 80 mm slip as before. Printing takes no stock - an order comes off stock when it is marked Complete (9 Dec 2026). */
 let ordData = null, ordLoading = false;
 let ordBranch = localStorage.getItem('bl_ord_branch') === 'Cape Town' ? 'Cape Town' : 'Jhb';
+/* ---------------- ORDER HISTORY (10 Dec 2026; server Orders.gs getBlendidOrderHistory) ----------------
+   A day's orders - by delivery date or completed on that day - incl. Packing's archive: slip printed, completed, stock taken. */
+let ordView = localStorage.getItem('bl_ord_view') === 'history' ? 'history' : 'board', ohData = null, ohLoading = false, ohFilter = '';
+function setOrdView_(v) {
+  ordView = v; localStorage.setItem('bl_ord_view', v);
+  document.getElementById('ord-history').classList.toggle('hidden', v !== 'history');
+  document.getElementById('ord-board').classList.toggle('hidden', v === 'history');
+  document.querySelectorAll('[data-ord-view]').forEach(b => { const on = b.getAttribute('data-ord-view') === v; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); });
+  if (v === 'history') loadOrdHistory_(true); else loadOrders_(true);
+}
+function ohDayShift_(n) {
+  const el = document.getElementById('oh-day');
+  const d = new Date((el.value || new Date().toISOString().slice(0, 10)) + 'T12:00:00'); d.setDate(d.getDate() + n);
+  el.value = d.toISOString().slice(0, 10); loadOrdHistory_(true);
+}
+function loadOrdHistory_(manual) {
+  if (!isBlendid_() || ohLoading) return;
+  ohLoading = true;
+  const q = { mode: document.getElementById('oh-mode').value, branch: isCptLogin_() ? 'Cape Town' : ordBranch };
+  const day = document.getElementById('oh-day').value; if (day) q.day = day;
+  document.getElementById('oh-list').innerHTML = '<p class="prep-meta">Loading history…</p>';
+  apiGet('getBlendidOrderHistory', q, { loadingLabel: 'Loading history…', timeoutMs: 60000 })
+    .then(d => { ohData = d; if (!document.getElementById('oh-day').value) document.getElementById('oh-day').value = d.day; renderOrdHistory_(); })
+    .catch(err => { document.getElementById('oh-list').innerHTML = '<p class="prep-meta">Could not load history: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { ohLoading = false; });
+}
+function ohShown_() {
+  const q = document.getElementById('oh-search').value.trim().toLowerCase();
+  return ohData.orders.filter(o => (!q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q))
+    && (!ohFilter || (ohFilter === 'notdone' ? o.status !== 'completed' : o.status === ohFilter)));
+}
+function renderOrdHistory_() {
+  if (!ohData) return;
+  const d = ohData, C = d.counts, br = d.branch || 'Jhb';
+  document.getElementById('oh-branch').innerHTML = isCptLogin_() ? '<strong>Cape Town orders</strong>' :
+    ['Jhb', 'Cape Town'].map(b => `<button class="${b === br ? 'btn-primary' : 'btn-secondary'}" data-oh-branch="${b}" style="padding:6px 14px;font-size:14px;text-transform:none;letter-spacing:normal;">${b}</button>`).join('');
+  document.querySelectorAll('[data-oh-branch]').forEach(b => b.onclick = () => { ordBranch = b.getAttribute('data-oh-branch'); localStorage.setItem('bl_ord_branch', ordBranch); ordData = null; loadOrdHistory_(true); });
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${ohFilter === key ? 'selected' : ''}" data-oh-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  const notDone = C.printed + C.open;
+  document.getElementById('oh-stats').innerHTML =
+    tile('', C.orders, d.mode === 'completed' ? 'Completed that day' : 'Orders for that day', mfgQty_(C.units) + ' units. Tap to list all.', '') +
+    (d.mode === 'delivery' ? tile('completed', C.completed, 'Completed', 'Done and with dispatch. Tap to list them.', '') +
+      tile('notdone', notDone, 'Not completed', C.printed + ' slip printed, ' + C.open + ' not printed. Tap to list them.', notDone ? 'warn' : '') : '');
+  document.querySelectorAll('[data-oh-filter]').forEach(el => el.onclick = () => { const k = el.getAttribute('data-oh-filter'); ohFilter = ohFilter === k ? '' : k; renderOrdHistory_(); });
+  const rows = ohShown_();
+  const stamp = (who, shift, at) => at ? `${fmtTime(at)}<br><span class="prep-meta">${escapeHtml(who || '')}${shift ? ' · ' + escapeHtml(shift) : ''}</span>` : '<span class="prep-meta">-</span>';
+  document.getElementById('oh-list').innerHTML = !rows.length ? `<div class="empty-board">${d.orders.length ? 'No order matches.' : (d.mode === 'completed' ? 'No orders completed on ' : 'No orders for delivery on ') + escapeHtml(fmtDateLong(d.day)) + '.'}</div>` :
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Invoice</th><th>Customer</th><th>Deliver</th><th class="num">Items</th><th>Slip printed</th><th>Completed</th><th>Off stock</th></tr>
+    ${rows.map(o => { const units = o.items.reduce((a, it) => a + (Number(it.qty) || 0), 0); return `<tr data-oh-ord="${escapeHtml(o.orderId)}" style="cursor:pointer;${o.status === 'completed' ? '' : 'background:#fff4d6;'}">
+      <td><strong>${escapeHtml(o.sageRef)}</strong>${o.amendedNote ? '<br><span class="prep-meta" style="color:var(--crit);">amended in Sage</span>' : ''}</td><td>${escapeHtml(o.customerName || '')}</td>
+      <td>${escapeHtml(mfgDate_(o.deliveryDate))}</td><td class="num">${o.items.length} <span class="prep-meta">(${mfgQty_(units)})</span></td>
+      <td>${stamp(o.printedBy, o.printedShift, o.printedAt)}</td>
+      <td>${o.completedAt ? stamp(o.completedBy, o.completedShift, o.completedAt) : '<span style="color:var(--crit);font-weight:700;">not completed</span>'}</td>
+      <td>${o.stock ? mfgQty_(o.stock.units) + (o.stock.noStock ? ` <span class="prep-meta" style="color:var(--crit);">(${mfgQty_(o.stock.noStock)} none on record)</span>` : '') : '<span class="prep-meta">-</span>'}</td></tr>`; }).join('')}</table></div>`;
+  document.querySelectorAll('[data-oh-ord]').forEach(el => el.onclick = () => openOrdHistory_(el.getAttribute('data-oh-ord')));
+}
+function openOrdHistory_(id) {
+  const o = ohData && ohData.orders.find(x => x.orderId === id);
+  if (!o) return;
+  mfgModal_(o.sageRef + ' · ' + (o.customerName || ''), (o.deliveryDate ? 'Deliver ' + fmtDateLong(o.deliveryDate) : '') + (o.createdAt ? ' · arrived ' + fmtTime(o.createdAt) : '') + (o.live ? '' : ' · archived'),
+    `${o.notes ? `<p><strong>Notes:</strong> ${escapeHtml(o.notes)}</p>` : ''}${o.amendedNote ? `<p style="color:var(--crit);">Amended in Sage: ${escapeHtml(o.amendedNote)}</p>` : ''}
+    <table class="prep-table"><tr><th>Product</th><th class="num">Qty</th></tr>${o.items.map(it => `<tr><td>${escapeHtml(it.description)}</td><td class="num"><strong>${escapeHtml(String(it.qty))}</strong>${it.unit ? ' ' + escapeHtml(it.unit) : ''}</td></tr>`).join('')}</table>
+    <p class="prep-meta">${o.printedAt ? `🖨 Slip printed by ${escapeHtml(o.printedBy)}${o.printedShift ? ' (' + escapeHtml(o.printedShift) + ')' : ''} ${fmtTime(o.printedAt)}${o.printCount > 1 ? ', printed ' + o.printCount + '×' : ''}.` : 'No slip printed.'}</p>
+    <p class="prep-meta" style="${o.completedAt ? 'color:var(--green);font-weight:700;' : 'color:var(--crit);font-weight:700;'}">${o.completedAt ? `✓ Completed by ${escapeHtml(o.completedBy)}${o.completedShift ? ' (' + escapeHtml(o.completedShift) + ')' : ''} ${fmtTime(o.completedAt)}.` : 'Not completed - it never came off stock.'}</p>
+    ${o.stock ? `<p class="prep-meta">Off stock: ${mfgQty_(o.stock.units)} unit(s)${o.stock.batches.length ? ' from batch ' + o.stock.batches.map(escapeHtml).join(', ') : ''}${o.stock.noStock ? ` - ${mfgQty_(o.stock.noStock)} with no stock on record` : ''}.</p>` : ''}
+    ${o.live ? '<button class="btn-secondary" id="oh-print" style="width:100%;margin-top:8px;">🖨 Print slip</button>' : '<p class="prep-meta">Archived by the order import - it can no longer be printed or changed here.</p>'}`);
+  const pb = document.getElementById('oh-print'); if (pb) pb.onclick = () => { mfgCloseModal_(); printOrderSlip_(id); };
+}
+function ohCsv_() {
+  if (!ohData) return;
+  const head = ['Invoice', 'Customer', 'Branch', 'Delivery date', 'Product', 'Qty', 'Slip printed', 'Printed by', 'Completed', 'Completed by', 'Shift'];
+  const rows = [];
+  ohShown_().forEach(o => o.items.forEach(it => rows.push([o.sageRef, o.customerName, o.branch, o.deliveryDate, it.description, it.qty, o.printedAt ? fmtTime(o.printedAt) : '', o.printedBy, o.completedAt ? fmtTime(o.completedAt) : '', o.completedBy, o.completedShift])));
+  const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
+  a.download = 'Blendid orders ' + (ohData.mode === 'completed' ? 'completed ' : 'delivered ') + ohData.day + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function fmtDateLong(dateStr) {
   const [y, m, d] = String(dateStr).split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
@@ -2447,6 +2548,14 @@ document.getElementById('cost-search').oninput = () => renderCost_();
 document.getElementById('cost-list').onchange = (e) => { localStorage.setItem('df_cost_list', e.target.value); renderCost_(); };
 document.getElementById('cost-sold').onchange = () => renderCost_();
 document.getElementById('ord-refresh-btn').onclick = () => loadOrders_(true);
+document.querySelectorAll('[data-ord-view]').forEach(b => b.onclick = () => setOrdView_(b.getAttribute('data-ord-view')));
+document.getElementById('oh-mode').onchange = () => loadOrdHistory_(true);
+document.getElementById('oh-day').onchange = () => loadOrdHistory_(true);
+document.getElementById('oh-prev').onclick = () => ohDayShift_(-1);
+document.getElementById('oh-next').onclick = () => ohDayShift_(1);
+document.getElementById('oh-search').oninput = () => renderOrdHistory_();
+document.getElementById('oh-csv').onclick = () => ohCsv_();
+if (ordView === 'history') { document.getElementById('ord-history').classList.remove('hidden'); document.getElementById('ord-board').classList.add('hidden'); document.querySelectorAll('[data-ord-view]').forEach(b => { const on = b.getAttribute('data-ord-view') === 'history'; b.classList.toggle('btn-primary', on); b.classList.toggle('btn-secondary', !on); }); }
 document.getElementById('stk-refresh-btn').onclick = () => loadStock_(true);
 document.getElementById('stk-search').oninput = () => renderStock_();
 document.getElementById('stk-csv-btn').onclick = () => { if (stkData) stockCsv_(); };
