@@ -922,7 +922,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.5';
+const SITE_VERSION = '2026-12-10.6';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1204,7 +1204,7 @@ function renderMfg_() {
   // 27 Nov 2026: stock record status (server: first stock-take starts it; orders come off stock on their delivery day).
   document.getElementById('mfg-planner').insertAdjacentHTML('afterbegin', mfgData.stockStartDay
     ? `<p class="prep-meta">Stock record started at the stock-take on ${escapeHtml(mfgDate_(mfgData.stockStartDay))}. An order comes off stock when it is marked ✓ Complete (earliest best-before first). Log every batch you make.</p>`
-    : `<p class="prep-meta" style="color:var(--crit);font-weight:700;">No stock-take yet - the stock figures are not real. Count the freezer with 📋 Stock-take once every order that has left is marked ✓ Complete; from then on each order comes off stock when it is completed.</p>`);
+    : `<p class="prep-meta" style="color:var(--crit);font-weight:700;">No stock-take yet. Orders marked ✓ Complete now are recorded but take nothing off stock. Mark every order that has left ✓ Complete, then count the freezer with 📋 Stock-take: that count is the starting stock, and from then on each order comes off stock when it is completed.</p>`);
   const ns = mfgData.notStock || [];
   if (ns.length) document.getElementById('mfg-planner').insertAdjacentHTML('beforeend', `<p class="prep-meta">Not stock items (left out): ${ns.map(n => mfgCanManage_() ? `<a href="#" data-mfg-restock="${escapeHtml(n)}">${escapeHtml(n)}</a>` : escapeHtml(n)).join(', ')}${mfgCanManage_() ? ' - tap one to make it a stock item again.' : ''}</p>`);
   const rb = mfgData.recentBatches || [];
@@ -2089,7 +2089,7 @@ function ordFind_(id) { return ordData ? (ordData.open || []).concat(ordData.toP
 function completeOrder_(id, undo) {
   const o = ordFind_(id);
   if (undo && !confirm('Undo "complete" on ' + (o ? o.sageRef : id) + '? It goes back on the order list and its stock is put back.')) return;
-  if (!undo && !confirm('Complete ' + (o ? o.sageRef + ' (' + o.customerName + ')' : id) + '? Done and with dispatch - it comes off stock now.')) return;
+  if (!undo && !confirm('Complete ' + (o ? o.sageRef + ' (' + o.customerName + ')' : id) + '? Done and with dispatch - it comes off stock now (once this branch has done its first stock-take).')) return;
   apiPost('blendidCompleteOrder', { orderId: id, undo: !!undo }, { loadingLabel: undo ? 'Undoing…' : 'Completing…' })
     .then(r => {
       mfgCloseModal_(); loadOrders_(true); mfgData = null; stkData = null; cptData = null;
@@ -2293,7 +2293,7 @@ function renderCpt_() {
   });
   const salesTxt = d.sales.days ? `Per day = Cape Town customers' orders over the last ${d.sales.days} day${d.sales.days === 1 ? '' : 's'} (${mfgDate_(d.sales.from)} – ${mfgDate_(d.sales.to)}, ${d.sales.orders} order${d.sales.orders === 1 ? '' : 's'})${d.sales.days < 14 ? ' - little history yet, treat as rough' : ''}.` : 'No Cape Town orders delivered in the last 28 days yet - no sales rate, so "send" only covers orders waiting.';
   document.getElementById('cpt-note').innerHTML = (!d.startDay
-    ? `<p style="color:var(--crit);font-weight:700;margin:6px 0 0;">No Cape Town stock-take yet - Cape Town's figures are only what was sent and completed since. Count everything in the Cape Town freezer (📋 Cape Town stock-take) once every order that has left is marked ✓ Complete.</p>`
+    ? `<p style="color:var(--crit);font-weight:700;margin:6px 0 0;">No Cape Town stock-take yet. Orders marked ✓ Complete now are recorded but take nothing off Cape Town's stock. Mark every order that has left ✓ Complete, then count everything in the Cape Town freezer (📋 Cape Town stock-take): that count is the starting stock, and from then on each completed order comes off it.</p>`
     : `<p class="prep-meta" style="margin:6px 0 0;">Cape Town stock record since its stock-take on ${escapeHtml(mfgDate_(d.startDay))}. Cape Town customers' orders come off Cape Town's stock when they are completed.</p>`) +
     `<p class="prep-meta" style="margin:4px 0 0;">Keep ${d.coverDays} days of Cape Town sales there${mgr ? ' (<a href="#" id="cpt-cover">change</a>)' : ''}. ${salesTxt} ${mgr ? d.cptCustomers + ' customer' + (d.cptCustomers === 1 ? '' : 's') + ' marked Cape Town.' : ''}</p>`;
   if (d.load) document.getElementById('cpt-note').insertAdjacentHTML('beforeend', `<p class="prep-meta" style="margin:4px 0 0;">📧 When Cape Town's smoothies are ${mfgQty_(d.load.loadUnits)} or more under holding, an e-mail with the load to send (boxes of ${d.load.box}) goes to ${escapeHtml(d.load.alertTo)}${mgr ? ' (<a href="#" id="cpt-alert-edit">change</a>)' : ''}.${d.load.lastAlert ? ' Last sent ' + escapeHtml(fmtTime(d.load.lastAlert.at)) + '.' : ''}${!d.startDay ? ' Starts after Cape Town\'s first stock-take.' : ''}</p>`);
