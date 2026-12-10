@@ -922,7 +922,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.4';
+const SITE_VERSION = '2026-12-10.5';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2428,8 +2428,8 @@ function openCptLoad_() {
   const L = cptData.load;
   mfgModal_('Next load to Cape Town', `Smoothies under holding: ${mfgQty_(L.under)} (a load of ${mfgQty_(L.loadUnits)} is due at ${mfgQty_(L.loadUnits)}). Short for orders first, then fewest days of stock, in boxes of ${L.box}.`,
     !L.lines.length ? '<p class="prep-meta">Nothing to send.</p>' : `<table class="prep-table"><tr><th>Product</th><th class="num">Send</th><th class="num">Boxes</th><th class="num">In Cape Town</th><th class="num">On the way</th><th class="num">Orders</th><th class="num">Keep</th>${cptData.canManage ? '<th class="num">Jhb has</th>' : ''}</tr>
-    ${L.lines.map(l => `<tr style="${l.short ? 'color:var(--crit);' : ''}"><td>${escapeHtml(l.product)}</td><td class="num"><strong>${mfgQty_(l.qty)}</strong></td><td class="num">${l.boxes}</td><td class="num">${mfgQty_(l.onHand)}</td><td class="num">${mfgQty_(l.inTransit)}</td><td class="num">${mfgQty_(l.waiting)}</td><td class="num">${mfgQty_(l.keep)}</td>${cptData.canManage ? `<td class="num prep-meta">${mfgQty_(l.jhbOnHand)}</td>` : ''}</tr>`).join('')}
-    <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(L.units)}</strong></td><td class="num"><strong>${mfgQty_(L.boxes)}</strong></td><td colspan="${cptData.canManage ? 5 : 4}"></td></tr></table>
+    ${L.lines.map(l => `<tr style="${l.short ? 'color:var(--crit);' : ''}"><td>${escapeHtml(l.product)}</td><td class="num"><strong>${mfgQty_(l.qty)}${l.isCase ? ' cases' : ''}</strong>${l.isCase ? `<br><span class="prep-meta">${mfgQty_(l.smoothies)} smoothies</span>` : ''}</td><td class="num">${l.boxes}</td><td class="num">${mfgQty_(l.onHand)}</td><td class="num">${mfgQty_(l.inTransit)}</td><td class="num">${mfgQty_(l.waiting)}</td><td class="num">${mfgQty_(l.keep)}</td>${cptData.canManage ? `<td class="num prep-meta">${mfgQty_(l.jhbOnHand)}</td>` : ''}</tr>`).join('')}
+    <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(L.units)}</strong><br><span class="prep-meta">smoothies</span></td><td class="num"><strong>${mfgQty_(L.boxes)}</strong></td><td colspan="${cptData.canManage ? 5 : 4}"></td></tr></table>
     ${cptData.canManage ? '<button class="btn-primary" id="cpt-load-send" style="width:100%;margin-top:10px;">🚚 Send this load</button>' : ''}`, true);
   const b = document.getElementById('cpt-load-send'); if (b) b.onclick = () => openCptSend_(true);
 }
