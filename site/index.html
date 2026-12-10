@@ -924,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.10';
+const SITE_VERSION = '2026-12-10.11';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2324,14 +2324,38 @@ function renderCpt_() {
       <button class="assign-btn" data-cpt-receive="${escapeHtml(t.id)}">📦 Count it in</button></div>`).join('')}</div>`;
   // products
   const rows = cptShown_();
-  const coverTxt = p => p.cover === null ? '<span class="prep-meta">-</span>' : `<span style="${p.cover < 3 ? 'color:var(--crit);font-weight:800;' : p.cover < 7 ? 'color:var(--warn);font-weight:800;' : ''}">${mfgQty_(p.cover)} d</span>`;
+  // 10 Dec 2026 (Shane: "not easy to read"): grouped by how urgent, fewer columns, one "counted" line, days as a badge
+  const lastAt = rows.reduce((a, p) => p.lastCount && (!a || p.lastCount.at > a.at) ? p.lastCount : a, null);
+  const q1 = v => mfgQty_(Math.round(v * 10) / 10);
+  const lasts = p => {
+    if (p.cover === null) return '<span class="prep-meta">no sales</span>';
+    const c = p.cover, txt = c <= 0 ? 'Out' : c < 1 ? '< 1 day' : Math.floor(c) + (Math.floor(c) === 1 ? ' day' : ' days');
+    const col = c < 3 ? 'background:#fdecea;color:var(--crit);' : c < 7 ? 'background:#fff4e0;color:#a35f00;' : 'background:#e8f5ec;color:#1d6b3a;';
+    return `<span style="${col}font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap;">${txt}</span>`;
+  };
+  const band = p => p.short || (p.cover !== null && p.cover <= 0) ? 0 : p.cover === null ? 3 : p.cover < 3 ? 1 : p.cover < 7 ? 2 : 3;
+  const bands = [['Out of stock / short for orders', 'var(--crit)'], ['Under 3 days', 'var(--crit)'], ['Under a week', '#a35f00'], ['Enough', 'var(--muted, #777)']];
+  const nc = mgr ? 6 : 5;
+  const num = 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;';
+  const rowHtml = (p, i) => `<tr data-cpt-product="${escapeHtml(p.key)}" style="cursor:pointer;${p.short ? 'background:#fdecea;' : i % 2 ? 'background:#faf8f4;' : ''}">
+      <td style="padding:8px 10px;"><strong>${escapeHtml(p.product)}</strong>${p.isCase ? ' <span class="prep-meta" style="border:1px solid var(--line);border-radius:6px;padding:0 5px;">case of 10</span>' : ''}
+        ${p.waiting ? `<br><span class="prep-meta" style="${p.short ? 'color:var(--crit);font-weight:700;' : ''}">${mfgQty_(p.waiting)} on orders waiting${p.short ? ' - not enough' : ''}</span>` : ''}
+        ${p.loose < 0 ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(-p.loose)} sent to customers with no stock on record</span>` : ''}
+        ${p.lastCount && lastAt && p.lastCount.at !== lastAt.at ? `<br><span class="prep-meta">counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td>
+      <td style="${num}padding:8px 10px;"><span style="font-size:17px;font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</span>${p.inTransit ? `<br><span class="prep-meta">+${mfgQty_(p.inTransit)} on the way</span>` : ''}</td>
+      <td style="${num}padding:8px 10px;">${p.dailyRate ? q1(p.dailyRate) : '<span class="prep-meta">-</span>'}</td>
+      <td style="${num}padding:8px 10px;">${lasts(p)}</td>
+      <td style="${num}padding:8px 10px;">${p.minStock || '<span class="prep-meta">-</span>'}</td>
+      <td style="${num}padding:8px 10px;">${p.suggest ? `<span style="font-size:17px;font-weight:800;color:#a35f00;">${p.suggest}</span>` : '<span class="prep-meta">-</span>'}</td>
+      ${mgr ? `<td style="${num}padding:8px 10px;" class="prep-meta">${mfgQty_(p.jhbOnHand)}</td>` : ''}</tr>`;
+  const groups = [0, 1, 2, 3].map(b => rows.filter(p => band(p) === b)).map((list, b) => !list.length ? '' :
+    `<tr><td colspan="${nc + 1}" style="padding:14px 10px 6px;border-bottom:2px solid ${bands[b][1]};color:${bands[b][1]};font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:12px;">${bands[b][0]} · ${list.length}</td></tr>` + list.map(rowHtml).join('')).join('');
   document.getElementById('cpt-products').innerHTML = !rows.length ? `<p class="prep-meta">${cptFilter ? 'Nothing for this filter.' : 'No Cape Town stock, transfers or orders yet.'}</p>` :
-    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On hand</th><th class="num">On the way</th><th class="num">Orders waiting</th><th class="num">Per day</th><th class="num">Days of stock</th><th class="num">Keep</th><th class="num">Send</th>${mgr ? '<th class="num">Jhb has</th>' : ''}</tr>
-    ${rows.map(p => `<tr data-cpt-product="${escapeHtml(p.key)}" style="cursor:pointer;${p.short ? 'background:#fdecea;' : ''}">
-      <td><strong>${escapeHtml(p.product)}</strong>${p.loose < 0 ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(-p.loose)} sent to customers with no stock on record</span>` : ''}${p.lastCount ? `<br><span class="prep-meta">counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td>
-      <td class="num" style="font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</td><td class="num">${p.inTransit ? mfgQty_(p.inTransit) : '-'}</td>
-      <td class="num">${p.waiting ? mfgQty_(p.waiting) : '-'}</td><td class="num">${p.dailyRate ? mfgQty_(p.dailyRate) : '-'}</td><td class="num">${coverTxt(p)}</td><td class="num">${p.minStock || '-'}</td>
-      <td class="num" style="font-weight:800;${p.suggest ? 'color:var(--warn);' : ''}">${p.suggest || '-'}</td>${mgr ? `<td class="num prep-meta">${mfgQty_(p.jhbOnHand)}</td>` : ''}</tr>`).join('')}</table></div>`;
+    `${lastAt ? `<p class="prep-meta" style="margin:0 0 6px;">Stock as counted ${escapeHtml(fmtTime(lastAt.at))}${lastAt.by ? ' by ' + escapeHtml(lastAt.by) : ''}, plus what arrived and less what was completed since. Tap a product for its batches.</p>` : ''}
+    <div style="overflow-x:auto;"><table class="prep-table" style="border-collapse:collapse;max-width:1000px;"><tr>
+      <th style="padding:8px 10px;min-width:260px;">Product</th><th style="${num}padding:8px 10px;">In Cape Town</th><th style="${num}padding:8px 10px;">Sells a day</th><th style="${num}padding:8px 10px;">Lasts</th>
+      <th style="${num}padding:8px 10px;" title="${cptData.coverDays} days of sales">Keep</th><th style="${num}padding:8px 10px;">To send</th>${mgr ? `<th style="${num}padding:8px 10px;">Jhb has</th>` : ''}</tr>
+    ${groups}</table></div>`;
   // received transfers
   document.getElementById('cpt-recent').innerHTML = !d.recent.length ? '<p class="prep-meta">None yet.</p>' :
     `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Transfer</th><th>Sent</th><th>Received</th><th class="num">Sent</th><th class="num">Arrived</th><th>Ref</th></tr>
