@@ -924,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-10.9';
+const SITE_VERSION = '2026-12-10.10';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2473,9 +2473,17 @@ function openCptReceive_(id) {
   mfgModal_('Count in ' + t.id, `Sent ${fmtTime(t.sentAt)} by ${t.sentBy}${t.ref ? ' · ' + t.ref : ''}. Count what arrived and change any line that is short or damaged.`,
     `<table class="prep-table"><tr><th>Product</th><th>Batch</th><th class="num">Sent</th><th class="num">Arrived</th></tr>
     ${t.lines.map((l, i) => `<tr><td>${escapeHtml(l.product)}</td><td>${escapeHtml(l.batchNo || '-')}</td><td class="num">${mfgQty_(l.qtySent)}</td>
-      <td class="num"><input type="number" min="0" max="${l.qtySent}" step="any" inputmode="decimal" class="cpt-rec" data-i="${i}" data-sent="${l.qtySent}" value="${l.qtySent}" style="${inp}"></td></tr>`).join('')}</table>
+      <td class="num"><input type="number" min="0" max="${l.qtySent}" step="any" inputmode="decimal" class="cpt-rec" data-i="${i}" data-sent="${l.qtySent}" value="${l.qtySent}" style="${inp}"></td></tr>`).join('')}
+    <tr><td colspan="2"><strong>Total (${t.lines.length} line${t.lines.length === 1 ? '' : 's'})</strong></td><td class="num"><strong>${mfgQty_(t.units)}</strong></td><td class="num"><strong id="cpt-rec-total"></strong></td></tr></table>
     <div class="field" style="margin-top:8px;"><label>Notes (damaged, thawed…)</label><input type="text" id="cpt-rec-notes"></div>
     <button class="btn-primary" id="cpt-rec-save" style="width:100%;margin-top:8px;">Confirm what arrived</button>`);
+  // 10 Dec 2026 (Shane): running total of what arrived, short in red
+  const recTotal = () => {
+    const got = [...document.querySelectorAll('.cpt-rec')].reduce((a, x) => a + (x.value.trim() === '' ? 0 : Number(x.value) || 0), 0);
+    const short = Math.round((t.units - got) * 1000) / 1000;
+    document.getElementById('cpt-rec-total').innerHTML = mfgQty_(Math.round(got * 1000) / 1000) + (short > 0 ? `<br><span style="color:var(--crit);">${mfgQty_(short)} short</span>` : '');
+  };
+  document.querySelectorAll('.cpt-rec').forEach(x => x.addEventListener('input', recTotal)); recTotal();
   document.getElementById('cpt-rec-save').onclick = () => {
     const lines = [...document.querySelectorAll('.cpt-rec')].map(x => ({ i: Number(x.getAttribute('data-i')), qtyReceived: x.value.trim() === '' ? 0 : Number(x.value), sent: Number(x.getAttribute('data-sent')) }));
     const short = lines.filter(l => l.qtyReceived < l.sent);
