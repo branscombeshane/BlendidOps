@@ -873,21 +873,29 @@
     <button class="nav-tab" data-mfg-tab="rcv">Receiving</button>
   </nav>
 
-  <!-- 11 Dec 2026: receiving of smoothie ingredients (server Receiving.gs); also booked in from the Daily Fruit Procurement app -->
+  <!-- 11 Dec 2026: receiving of smoothie ingredients (server Receiving.gs) + the supplier list -->
   <section id="mfg-rcv" class="page hidden">
     <div class="page-head">
       <h1 class="page-title">Receiving</h1>
       <div class="toolbar">
         <button class="btn-primary tb-main" id="rcv-book-btn">＋ Book in a delivery</button>
-        <input type="search" class="tb-search" id="rcv-search" placeholder="Find a supplier, ingredient, lot…">
-        <label class="prep-meta">From <input type="date" id="rcv-from"></label>
-        <label class="prep-meta">To <input type="date" id="rcv-to"></label>
+        <input type="search" class="tb-search" id="rcv-search" placeholder="Find a supplier, ingredient, note…">
+        <span id="rcv-dates"><label class="prep-meta">From <input type="date" id="rcv-from"></label>
+        <label class="prep-meta">To <input type="date" id="rcv-to"></label></span>
         <button class="icon-tool" id="rcv-refresh-btn" title="Refresh">↻</button>
       </div>
     </div>
     <div class="prep-stats" id="rcv-stats"></div>
     <div id="rcv-msg"></div>
-    <div class="panel"><div id="rcv-list"></div></div>
+    <div class="sub-nav">
+      <button class="sub-tab active" data-rcv-sec="deliveries">Deliveries</button>
+      <button class="sub-tab" data-rcv-sec="suppliers">Suppliers <span class="sub-badge" id="rcv-sup-count">0</span></button>
+    </div>
+    <div data-rcv-part="deliveries" class="panel"><div id="rcv-list"></div></div>
+    <div data-rcv-part="suppliers" class="panel hidden">
+      <div class="panel-head"><span>Suppliers</span><button class="btn-secondary hidden" id="rcv-sup-add" style="padding:6px 12px;">＋ Add supplier</button></div>
+      <div id="rcv-sup-list"></div>
+    </div>
   </section>
 
   <!-- 28 Nov 2026: stock on hand (server StockView.gs) -->
@@ -1079,7 +1087,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.15';
+const SITE_VERSION = '2026-12-11.16';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -3196,10 +3204,11 @@ document.getElementById('ord-day').onchange = () => loadOrders_(true);
 if (userToken) showApp_(); else signOut('');
 // refresh the plan every 5 minutes while the page is open and visible
 // 11 Dec 2026 (Shane: Blendid and Daily Fruit share a receiving bay): RECEIVING of smoothie ingredients (server Receiving.gs).
-// Deliveries (supplier, delivery note, temperature) with a line per ingredient (qty, unit, best before, supplier's lot). Booked in
-// here or from the Daily Fruit Procurement app's Receiving page (its Blendid tab). Role 'Receiving' = the bay clerk: sees only this
-// page. Managers can cancel a wrong delivery (kept, marked cancelled).
-var rcvData = null, rcvLoading = false, rcvFilter = '', rcvFrom = '', rcvTo = ''; // var: signOut() can run before this line at start-up
+// Deliveries (supplier, delivery note, temperature) with a line per ingredient (qty, unit, note). Role 'Receiving' = the bay
+// clerk: sees only this page. Managers cancel a wrong delivery (kept, marked cancelled).
+// Later the same day (Shane): best before + batch/lot dropped; a SUPPLIER LIST (contact details + the products bought from
+// them) kept by managers on the Suppliers sub-tab; booking in starts by picking the supplier, which lists their products.
+var rcvData = null, rcvLoading = false, rcvFilter = '', rcvFrom = '', rcvTo = '', rcvSec = 'deliveries'; // var: signOut() can run before this line at start-up
 function isRcvLogin_() { return userRole === 'Receiving'; }
 function loadRcv_(manual) {
   if (rcvLoading) return;
@@ -3210,33 +3219,53 @@ function loadRcv_(manual) {
     .catch(err => { document.getElementById('rcv-list').innerHTML = '<p class="prep-meta">Could not load deliveries: ' + escapeHtml(err.message) + '</p>'; })
     .finally(() => { rcvLoading = false; });
 }
+function setRcvSec_(sec) {
+  rcvSec = sec === 'suppliers' ? 'suppliers' : 'deliveries';
+  document.querySelectorAll('[data-rcv-sec]').forEach(b => b.classList.toggle('active', b.getAttribute('data-rcv-sec') === rcvSec));
+  document.querySelectorAll('[data-rcv-part]').forEach(p => p.classList.toggle('hidden', p.getAttribute('data-rcv-part') !== rcvSec));
+  document.getElementById('rcv-search').placeholder = rcvSec === 'suppliers' ? 'Find a supplier, person or product…' : 'Find a supplier, ingredient, note…';
+  document.getElementById('rcv-dates').classList.toggle('hidden', rcvSec === 'suppliers');
+  renderRcv_();
+}
+const rcvSuppliersActive_ = () => ((rcvData && rcvData.suppliers) || []).filter(s => s.active);
 function renderRcv_() {
   const d = rcvData; if (!d) return;
   const all = d.deliveries || [], live = all.filter(x => x.status !== 'Cancelled');
   const todays = live.filter(x => x.day === d.today), cancelled = all.filter(x => x.status === 'Cancelled');
   const lines = live.reduce((a, x) => a + (x.lines || []).length, 0);
-  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${rcvFilter === key ? 'selected' : ''}" data-rcv-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  const sups = d.suppliers || [], supOn = sups.filter(s => s.active).length;
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${rcvSec === 'deliveries' && rcvFilter === key || key === 'suppliers' && rcvSec === 'suppliers' ? 'selected' : ''}" data-rcv-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
   document.getElementById('rcv-stats').innerHTML =
     tile('today', todays.length, 'Booked in today', 'Tap to list only today\'s.', '') +
-    tile('', live.length, 'Deliveries', mfgDate_(d.from) + ' to ' + mfgDate_(d.to) + ' · ' + lines + ' ingredient line' + (lines === 1 ? '' : 's') + '. Tap to list all.', '') +
-    tile('cancelled', cancelled.length, 'Cancelled', 'Kept on record, marked cancelled. Tap to list them.', cancelled.length ? 'crit' : '');
-  document.querySelectorAll('[data-rcv-filter]').forEach(el => el.onclick = () => { const k = el.getAttribute('data-rcv-filter'); rcvFilter = rcvFilter === k ? '' : k; renderRcv_(); });
+    tile('', live.length, 'Deliveries', mfgDate_(d.from) + ' to ' + mfgDate_(d.to) + ' · ' + lines + ' product line' + (lines === 1 ? '' : 's') + '. Tap to list all.', '') +
+    tile('cancelled', cancelled.length, 'Cancelled', 'Kept on record, marked cancelled. Tap to list them.', cancelled.length ? 'crit' : '') +
+    tile('suppliers', supOn, 'Suppliers', supOn ? 'With their contact details and products. Tap to open the list.' : 'None yet - a manager adds them. Tap to open the list.', supOn ? '' : 'warn');
+  document.querySelectorAll('[data-rcv-filter]').forEach(el => el.onclick = () => {
+    const k = el.getAttribute('data-rcv-filter');
+    if (k === 'suppliers') { setRcvSec_(rcvSec === 'suppliers' ? 'deliveries' : 'suppliers'); return; }
+    rcvFilter = rcvSec === 'deliveries' && rcvFilter === k ? '' : k;
+    if (rcvSec !== 'deliveries') setRcvSec_('deliveries'); else renderRcv_();
+  });
+  document.getElementById('rcv-sup-count').textContent = sups.length;
+  document.getElementById('rcv-sup-add').classList.toggle('hidden', !d.canManage);
   const q = (document.getElementById('rcv-search').value || '').trim().toLowerCase();
+  if (rcvSec === 'suppliers') { renderRcvSuppliers_(q); return; }
   let shown = rcvFilter === 'today' ? todays : rcvFilter === 'cancelled' ? cancelled : all;
-  if (q) shown = shown.filter(x => [x.id, x.supplier, x.ref, x.receivedBy, x.notes].concat((x.lines || []).map(l => l.ingredient + ' ' + l.batchRef)).join(' ').toLowerCase().indexOf(q) >= 0);
+  if (q) shown = shown.filter(x => [x.id, x.supplier, x.ref, x.receivedBy, x.notes].concat((x.lines || []).map(l => l.ingredient + ' ' + l.note)).join(' ').toLowerCase().indexOf(q) >= 0);
   document.getElementById('rcv-list').innerHTML = !shown.length ? '<p class="prep-meta">No deliveries here.</p>' : `<table class="prep-table">
     <tr><th>Delivery</th><th>Supplier</th><th>What came in</th><th class="num">Temp</th><th>By</th><th></th></tr>
     ${shown.map(x => {
       const can = x.status === 'Cancelled';
       return `<tr${can ? ' style="opacity:.6;"' : ''}>
-        <td><strong>${escapeHtml(x.id)}</strong><br><span class="prep-meta">${escapeHtml(fmtTime(x.receivedAt))}</span>${x.source && x.source !== 'Blendid site' ? `<br><span class="prep-meta">${escapeHtml(x.source)}</span>` : ''}</td>
-        <td>${escapeHtml(x.supplier)}${x.ref ? `<br><span class="prep-meta">${escapeHtml(x.ref)}</span>` : ''}</td>
-        <td>${(x.lines || []).map(l => `${escapeHtml(l.ingredient)} <strong>${mfgQty_(l.qty)} ${escapeHtml(l.unit)}</strong>${l.bestBefore ? ` <span class="prep-meta">bb ${escapeHtml(mfgDate_(l.bestBefore))}</span>` : ''}${l.batchRef ? ` <span class="prep-meta">lot ${escapeHtml(l.batchRef)}</span>` : ''}${l.note ? ` <span class="prep-meta">· ${escapeHtml(l.note)}</span>` : ''}`).join('<br>')}${x.notes ? `<div class="prep-meta" style="margin-top:4px;">📝 ${escapeHtml(x.notes)}</div>` : ''}</td>
+        <td><strong>${escapeHtml(x.id)}</strong><br><span class="prep-meta">${escapeHtml(fmtTime(x.receivedAt))}</span></td>
+        <td><a href="#" data-rcv-sup-open="${escapeHtml(x.supplier)}">${escapeHtml(x.supplier)}</a>${x.ref ? `<br><span class="prep-meta">${escapeHtml(x.ref)}</span>` : ''}</td>
+        <td>${(x.lines || []).map(l => `${escapeHtml(l.ingredient)} <strong>${mfgQty_(l.qty)} ${escapeHtml(l.unit)}</strong>${l.note ? ` <span class="prep-meta">· ${escapeHtml(l.note)}</span>` : ''}`).join('<br>')}${x.notes ? `<div class="prep-meta" style="margin-top:4px;">📝 ${escapeHtml(x.notes)}</div>` : ''}</td>
         <td class="num">${x.tempC === '' || x.tempC === null || x.tempC === undefined ? '-' : mfgQty_(x.tempC) + ' °C'}</td>
         <td>${escapeHtml(x.receivedBy)}</td>
         <td>${can ? `<span style="color:var(--crit);font-weight:800;">Cancelled</span><br><span class="prep-meta">${escapeHtml(x.cancelReason)} (${escapeHtml(x.cancelledBy)})</span>` : d.canManage ? `<button class="btn-secondary" data-rcv-cancel="${escapeHtml(x.id)}" style="padding:4px 10px;font-size:13px;">Cancel</button>` : ''}</td>
       </tr>`;
     }).join('')}</table>`;
+  document.querySelectorAll('[data-rcv-sup-open]').forEach(a => a.onclick = e => { e.preventDefault(); openRcvSupplier_(a.getAttribute('data-rcv-sup-open')); });
   document.querySelectorAll('[data-rcv-cancel]').forEach(b => b.onclick = () => {
     const id = b.getAttribute('data-rcv-cancel');
     const reason = prompt('Why is ' + id + ' cancelled? It stays on record, marked cancelled.');
@@ -3245,59 +3274,170 @@ function renderRcv_() {
     apiPost('blendidCancelDelivery', { id: id, reason: reason.trim() }, { loadingLabel: 'Cancelling…' }).then(() => loadRcv_(true)).catch(err => alert(err.message));
   });
 }
+function renderRcvSuppliers_(q) {
+  const d = rcvData;
+  let sups = d.suppliers || [];
+  if (q) sups = sups.filter(s => [s.name, s.contact, s.phone, s.email, s.address, s.notes].concat(s.products).join(' ').toLowerCase().indexOf(q) >= 0);
+  const el = document.getElementById('rcv-sup-list');
+  el.innerHTML = !sups.length ? `<p class="prep-meta">${(d.suppliers || []).length ? 'No supplier matches.' : 'No suppliers yet.' + (d.canManage ? ' Add the first one with ＋ Add supplier.' : ' A manager adds them; deliveries can only be booked in for a supplier on this list.')}</p>` : `<table class="prep-table">
+    <tr><th>Supplier</th><th>Contact</th><th>Products we buy from them</th><th>Last delivery</th>${d.canManage ? '<th></th>' : ''}</tr>
+    ${sups.map(s => `<tr${s.active ? '' : ' style="opacity:.55;"'}>
+      <td><strong>${escapeHtml(s.name)}</strong>${s.active ? '' : '<br><span class="prep-meta">switched off</span>'}${s.notes ? `<br><span class="prep-meta">${escapeHtml(s.notes)}</span>` : ''}</td>
+      <td>${s.contact ? escapeHtml(s.contact) + '<br>' : ''}${s.phone ? `<a href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}">${escapeHtml(s.phone)}</a><br>` : ''}${s.email ? `<a href="mailto:${escapeHtml(s.email)}">${escapeHtml(s.email)}</a><br>` : ''}${s.address ? `<span class="prep-meta">${escapeHtml(s.address)}</span>` : ''}${!s.contact && !s.phone && !s.email && !s.address ? '<span class="prep-meta">-</span>' : ''}</td>
+      <td>${s.products.length ? s.products.map(escapeHtml).join(', ') : '<span class="prep-meta">none yet</span>'}</td>
+      <td>${s.lastDelivery ? escapeHtml(mfgDate_(s.lastDelivery)) : '<span class="prep-meta">-</span>'}</td>
+      ${d.canManage ? `<td><button class="btn-secondary" data-rcv-sup-edit="${escapeHtml(s.name)}" style="padding:4px 10px;font-size:13px;">Edit</button></td>` : ''}
+    </tr>`).join('')}</table>`;
+  el.querySelectorAll('[data-rcv-sup-edit]').forEach(b => b.onclick = () => openRcvSupplierEdit_(b.getAttribute('data-rcv-sup-edit')));
+}
+// The supplier's card (from a delivery): contact details + products; managers can edit from there.
+function openRcvSupplier_(name) {
+  const s = ((rcvData && rcvData.suppliers) || []).find(x => x.name === name);
+  if (!s) { alert(name + ' is not on the supplier list.'); return; }
+  mfgModal_(s.name, s.active ? 'Supplier' : 'Supplier - switched off', `
+    <table class="prep-table">
+      <tr><th>Contact person</th><td>${escapeHtml(s.contact || '-')}</td></tr>
+      <tr><th>Phone</th><td>${s.phone ? `<a href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}">${escapeHtml(s.phone)}</a>` : '-'}</td></tr>
+      <tr><th>E-mail</th><td>${s.email ? `<a href="mailto:${escapeHtml(s.email)}">${escapeHtml(s.email)}</a>` : '-'}</td></tr>
+      <tr><th>Address</th><td>${escapeHtml(s.address || '-')}</td></tr>
+      <tr><th>Notes</th><td>${escapeHtml(s.notes || '-')}</td></tr>
+      <tr><th>Products</th><td>${s.products.length ? s.products.map(escapeHtml).join(', ') : '-'}</td></tr>
+      <tr><th>Last delivery</th><td>${s.lastDelivery ? escapeHtml(mfgDate_(s.lastDelivery)) : '-'}</td></tr>
+    </table>
+    ${rcvData.canManage ? '<button class="btn-primary" id="rcv-sup-card-edit" style="width:100%;margin-top:10px;">Edit supplier</button>' : ''}`);
+  const b = document.getElementById('rcv-sup-card-edit');
+  if (b) b.onclick = () => openRcvSupplierEdit_(s.name);
+}
+// Managers: add / edit a supplier. Products = ingredient names (picked from the ingredient list, or a new name).
+function openRcvSupplierEdit_(name) {
+  const d = rcvData || {}, s = name ? (d.suppliers || []).find(x => x.name === name) : null;
+  if (name && !s) return;
+  const ings = (d.ingredients || []).map(i => i.name);
+  let products = s ? s.products.slice() : [];
+  const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;box-sizing:border-box;width:100%;';
+  mfgModal_(s ? 'Edit ' + s.name : 'Add a supplier', 'Contact details and the products Blendid buys from them. Booking in a delivery starts by picking the supplier.', `
+    <datalist id="rcv-sup-ings">${ings.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <label class="prep-meta" style="flex:2;min-width:200px;">Supplier name<br><input id="rse-name" value="${escapeHtml(s ? s.name : '')}" style="${inp}"></label>
+      <label class="prep-meta" style="flex:1;min-width:160px;">Contact person<br><input id="rse-contact" value="${escapeHtml(s ? s.contact : '')}" style="${inp}"></label>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+      <label class="prep-meta" style="flex:1;min-width:160px;">Phone<br><input id="rse-phone" type="tel" value="${escapeHtml(s ? s.phone : '')}" style="${inp}"></label>
+      <label class="prep-meta" style="flex:2;min-width:200px;">E-mail<br><input id="rse-email" type="email" value="${escapeHtml(s ? s.email : '')}" style="${inp}"></label>
+    </div>
+    <label class="prep-meta" style="display:block;margin-top:8px;">Address<br><textarea id="rse-address" rows="2" style="${inp}font-family:inherit;">${escapeHtml(s ? s.address : '')}</textarea></label>
+    <label class="prep-meta" style="display:block;margin-top:8px;">Notes (order days, account no., …)<br><textarea id="rse-notes" rows="2" style="${inp}font-family:inherit;">${escapeHtml(s ? s.notes : '')}</textarea></label>
+    <div class="prep-meta" style="margin-top:10px;">Products we buy from them</div>
+    <div id="rse-prods" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;"></div>
+    <div style="display:flex;gap:6px;"><input id="rse-prod" list="rcv-sup-ings" placeholder="Pick or type a product, then Add" style="${inp}flex:1;"><button class="btn-secondary" id="rse-prod-add" style="padding:6px 14px;">Add</button></div>
+    <label class="prep-meta" style="display:flex;gap:8px;align-items:center;margin-top:10px;"><input type="checkbox" id="rse-active" ${!s || s.active ? 'checked' : ''}> In use (switch off instead of deleting: past deliveries keep the name)</label>
+    <div id="rse-err" style="color:var(--crit);font-weight:700;margin:8px 0;"></div>
+    <button class="btn-primary" id="rse-save" style="width:100%;">${s ? 'Save supplier' : 'Add supplier'}</button>`, true);
+  const drawProds = () => {
+    document.getElementById('rse-prods').innerHTML = products.length ? products.map((p, i) => `<span style="display:inline-flex;align-items:center;gap:6px;background:var(--ok-bg, #eef6ef);border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;">${escapeHtml(p)}<button data-rse-del="${i}" title="Remove" style="border:0;background:none;cursor:pointer;font-size:14px;line-height:1;">✕</button></span>`).join('') : '<span class="prep-meta">None yet.</span>';
+    document.querySelectorAll('[data-rse-del]').forEach(b => b.onclick = () => { products.splice(Number(b.getAttribute('data-rse-del')), 1); drawProds(); });
+  };
+  const addProd = () => {
+    const el = document.getElementById('rse-prod'), v = el.value.trim();
+    if (!v) return;
+    const known = ings.find(n => n.toLowerCase() === v.toLowerCase()) || v;
+    if (!products.some(p => p.toLowerCase() === known.toLowerCase())) products.push(known);
+    el.value = ''; el.focus(); drawProds();
+  };
+  drawProds();
+  document.getElementById('rse-prod-add').onclick = addProd;
+  document.getElementById('rse-prod').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addProd(); } };
+  setTimeout(() => document.getElementById('rse-name').focus(), 50);
+  document.getElementById('rse-save').onclick = () => {
+    if (document.getElementById('rse-prod').value.trim()) addProd(); // a typed product that was not added yet still counts
+    const btn = document.getElementById('rse-save'), err = document.getElementById('rse-err'); err.textContent = ''; btn.disabled = true;
+    const v = id => document.getElementById(id).value.trim();
+    apiPost('blendidSaveSupplier', { originalName: s ? s.name : '', name: v('rse-name'), contact: v('rse-contact'), phone: v('rse-phone'), email: v('rse-email'),
+      address: v('rse-address'), notes: v('rse-notes'), active: document.getElementById('rse-active').checked, products: products }, { loadingLabel: 'Saving supplier…' })
+      .then(() => { mfgCloseModal_(); loadRcv_(true); })
+      .catch(e => { err.textContent = e.message; btn.disabled = false; });
+  };
+}
 function openRcvBook_() {
   const d = rcvData || {}, units = (d.units && d.units.length) ? d.units : ['kg', 'g', 'l', 'ml', 'each', 'box', 'case', 'bag', 'tub', 'bottle', 'tray'];
-  const ings = d.ingredients || [];
+  const ings = d.ingredients || [], sups = rcvSuppliersActive_();
+  const unitOf = n => { const g = ings.find(i => String(i.name).toLowerCase() === String(n || '').toLowerCase()); return g && units.indexOf(g.unit) >= 0 ? g.unit : units[0]; };
   const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;box-sizing:border-box;';
-  const row = () => `<tr class="rcv-row">
-    <td><input class="rcv-ing" list="rcv-ings" placeholder="e.g. Mango pulp" style="width:100%;min-width:150px;${inp}"></td>
-    <td><input class="rcv-qty" inputmode="decimal" style="width:70px;${inp}"></td>
-    <td><select class="rcv-unit" style="${inp}">${units.map(u => `<option>${escapeHtml(u)}</option>`).join('')}</select></td>
-    <td><input class="rcv-bb" type="date" style="${inp}"></td>
-    <td><input class="rcv-lot" placeholder="supplier's lot" style="width:110px;${inp}"></td>
-    <td><input class="rcv-note" placeholder="damaged, short…" style="width:130px;${inp}"></td>
+  if (!sups.length) {
+    mfgModal_('Book in a delivery', '', `<p class="callout warn">There are no suppliers on the list yet. Deliveries are booked in against a supplier from the list${d.canManage ? ' - add them first.' : ': ask a manager to add them (Receiving > Suppliers).'}</p>
+      ${d.canManage ? '<button class="btn-primary" id="rcv-go-sup" style="width:100%;">＋ Add a supplier</button>' : ''}`);
+    const g = document.getElementById('rcv-go-sup'); if (g) g.onclick = () => openRcvSupplierEdit_('');
+    return;
+  }
+  const row = (name, fromList) => `<tr class="rcv-row"${fromList ? ' data-from-list="1"' : ''}>
+    <td><input class="rcv-ing" list="rcv-ings" placeholder="Product" value="${escapeHtml(name || '')}" style="width:100%;min-width:170px;${inp}"></td>
+    <td><input class="rcv-qty" inputmode="decimal" placeholder="0" style="width:80px;${inp}"></td>
+    <td><select class="rcv-unit" style="${inp}">${units.map(u => `<option ${u === unitOf(name) ? 'selected' : ''}>${escapeHtml(u)}</option>`).join('')}</select></td>
+    <td><input class="rcv-note" placeholder="damaged, short…" style="width:170px;${inp}"></td>
     <td><button class="btn-secondary rcv-del" title="Remove" style="padding:4px 8px;">✕</button></td></tr>`;
-  mfgModal_('Book in a delivery', 'Smoothie ingredients that arrived. One line per ingredient; a new name is added to the ingredient list (a manager prices it later).',
-    `<datalist id="rcv-ings">${ings.map(g => `<option value="${escapeHtml(g.name)}">`).join('')}</datalist>
-    <datalist id="rcv-sups">${(d.suppliers || []).map(s => `<option value="${escapeHtml(s)}">`).join('')}</datalist>
+  mfgModal_('Book in a delivery', 'Pick the supplier: their products are listed - type how much of each came in (leave the rest empty).',
+    `<datalist id="rcv-ings"></datalist>
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <label class="prep-meta" style="flex:1;min-width:180px;">Supplier<br><input id="rcv-sup" list="rcv-sups" style="width:100%;${inp}"></label>
+      <label class="prep-meta" style="flex:1;min-width:200px;">Supplier<br><select id="rcv-sup" style="width:100%;${inp}"><option value="">- pick the supplier -</option>${sups.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join('')}</select></label>
       <label class="prep-meta" style="min-width:150px;">Delivery note / invoice no.<br><input id="rcv-ref" style="width:100%;${inp}"></label>
       <label class="prep-meta" style="width:110px;">Temperature °C<br><input id="rcv-temp" inputmode="decimal" placeholder="e.g. -18" style="width:100%;${inp}"></label>
     </div>
-    <div style="overflow-x:auto;margin-top:10px;"><table class="prep-table" id="rcv-table"><tr><th>Ingredient</th><th>Qty</th><th>Unit</th><th>Best before</th><th>Batch / lot</th><th>Note</th><th></th></tr>${row()}</table></div>
-    <button class="btn-secondary" id="rcv-add" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ line</button>
+    <div id="rcv-sup-info" class="prep-meta" style="margin-top:6px;"></div>
+    <div id="rcv-lines-wrap" class="hidden">
+      <div style="overflow-x:auto;margin-top:10px;"><table class="prep-table" id="rcv-table"><thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>Note</th><th></th></tr></thead><tbody></tbody></table></div>
+      <button class="btn-secondary" id="rcv-add" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ another product</button>
+    </div>
     <label class="prep-meta" style="display:block;margin-top:10px;">Notes on the delivery<br><textarea id="rcv-notes" rows="2" style="width:100%;${inp}font-family:inherit;"></textarea></label>
     <div id="rcv-err" style="color:var(--crit);font-weight:700;margin:8px 0;"></div>
     <button class="btn-primary" id="rcv-save" style="width:100%;">Save delivery</button>`, true);
+  const tbody = document.querySelector('#rcv-table tbody');
   const wire = () => {
-    document.querySelectorAll('.rcv-del').forEach(x => x.onclick = () => { if (document.querySelectorAll('.rcv-row').length > 1) x.closest('tr').remove(); });
-    // A known ingredient brings its usual unit (e.g. bottles of syrup) unless one was picked already.
-    document.querySelectorAll('.rcv-ing').forEach(x => x.oninput = () => {
-      const g = ings.find(i => String(i.name).toLowerCase() === x.value.trim().toLowerCase());
-      const sel = x.closest('tr').querySelector('.rcv-unit');
-      if (g && g.unit && sel.value === units[0] && units.indexOf(g.unit) >= 0) sel.value = g.unit;
-    });
+    document.querySelectorAll('.rcv-del').forEach(x => x.onclick = () => { x.closest('tr').remove(); });
+    // A known product brings its usual unit (e.g. bottles of syrup).
+    document.querySelectorAll('.rcv-ing').forEach(x => x.oninput = () => { const u = unitOf(x.value.trim()); if (u !== units[0]) x.closest('tr').querySelector('.rcv-unit').value = u; });
   };
-  wire();
-  document.getElementById('rcv-add').onclick = () => { document.querySelector('#rcv-table tbody').insertAdjacentHTML('beforeend', row()); wire(); const all = document.querySelectorAll('.rcv-ing'); all[all.length - 1].focus(); };
-  setTimeout(() => document.getElementById('rcv-sup').focus(), 50);
+  const pick = () => {
+    const s = sups.find(x => x.name === document.getElementById('rcv-sup').value);
+    document.getElementById('rcv-lines-wrap').classList.toggle('hidden', !s);
+    document.getElementById('rcv-sup-info').innerHTML = !s ? '' : [s.contact, s.phone ? `<a href="tel:${escapeHtml(s.phone.replace(/[^\d+]/g, ''))}">${escapeHtml(s.phone)}</a>` : '', s.email ? `<a href="mailto:${escapeHtml(s.email)}">${escapeHtml(s.email)}</a>` : ''].filter(Boolean).map(x => x.startsWith('<') ? x : escapeHtml(x)).join(' · ');
+    if (!s) return;
+    // keep what was already typed; swap the untouched rows for this supplier's products
+    [...tbody.querySelectorAll('.rcv-row')].forEach(tr => { if (!tr.querySelector('.rcv-qty').value.trim() && !tr.querySelector('.rcv-note').value.trim()) tr.remove(); });
+    const have = [...tbody.querySelectorAll('.rcv-ing')].map(i => i.value.trim().toLowerCase());
+    s.products.filter(p => have.indexOf(p.toLowerCase()) < 0).forEach(p => tbody.insertAdjacentHTML('beforeend', row(p, true)));
+    if (!tbody.querySelector('.rcv-row')) tbody.insertAdjacentHTML('beforeend', row('', false));
+    // their products first in the product box's suggestions, then every other ingredient
+    const theirs = s.products.map(p => p.toLowerCase());
+    document.getElementById('rcv-ings').innerHTML = s.products.concat(ings.map(i => i.name).filter(n => theirs.indexOf(n.toLowerCase()) < 0)).map(n => `<option value="${escapeHtml(n)}">`).join('');
+    wire();
+    const q = tbody.querySelector('.rcv-qty'); if (q) q.focus();
+  };
+  document.getElementById('rcv-sup').onchange = pick;
+  if (sups.length === 1) { document.getElementById('rcv-sup').value = sups[0].name; pick(); }
+  document.getElementById('rcv-add').onclick = () => { tbody.insertAdjacentHTML('beforeend', row('', false)); wire(); const all = document.querySelectorAll('.rcv-ing'); all[all.length - 1].focus(); };
+  setTimeout(() => { if (!document.getElementById('rcv-sup').value) document.getElementById('rcv-sup').focus(); }, 50);
   document.getElementById('rcv-save').onclick = () => {
     const err = document.getElementById('rcv-err'); err.textContent = '';
-    const lines = [...document.querySelectorAll('.rcv-row')].map(tr => ({ ingredient: tr.querySelector('.rcv-ing').value.trim(), qty: tr.querySelector('.rcv-qty').value.trim(), unit: tr.querySelector('.rcv-unit').value,
-      bestBefore: tr.querySelector('.rcv-bb').value, batchRef: tr.querySelector('.rcv-lot').value.trim(), note: tr.querySelector('.rcv-note').value.trim() })).filter(l => l.ingredient || l.qty);
-    const supplier = document.getElementById('rcv-sup').value.trim();
-    if (!supplier) { err.textContent = 'Type the supplier.'; return; }
-    if (!lines.length) { err.textContent = 'Add at least one ingredient.'; return; }
-    if (lines.some(l => !l.ingredient)) { err.textContent = 'Every line needs an ingredient.'; return; }
+    const supplier = document.getElementById('rcv-sup').value;
+    if (!supplier) { err.textContent = 'Pick the supplier.'; return; }
+    const all = [...tbody.querySelectorAll('.rcv-row')].map(tr => ({ ingredient: tr.querySelector('.rcv-ing').value.trim(), qty: tr.querySelector('.rcv-qty').value.trim(),
+      unit: tr.querySelector('.rcv-unit').value, note: tr.querySelector('.rcv-note').value.trim() }));
+    // rows without a quantity are products that did not come this time (a note on its own still needs a quantity)
+    const noQty = all.find(l => !l.qty && l.note);
+    if (noQty) { err.textContent = 'Type how much ' + (noQty.ingredient || 'of that product') + ' came in, or clear its note.'; return; }
+    const lines = all.filter(l => l.qty);
+    if (!lines.length) { err.textContent = 'Type how much came in for at least one product.'; return; }
+    if (lines.some(l => !l.ingredient)) { err.textContent = 'Every line with a quantity needs a product.'; return; }
     const btn = document.getElementById('rcv-save'); btn.disabled = true;
     apiPost('blendidReceiveDelivery', { supplier: supplier, ref: document.getElementById('rcv-ref').value.trim(), tempC: document.getElementById('rcv-temp').value.trim(),
       notes: document.getElementById('rcv-notes').value.trim(), lines: lines, source: 'Blendid site' }, { loadingLabel: 'Saving delivery…' })
-      .then(r => { mfgCloseModal_(); rcvFilter = ''; loadRcv_(true); document.getElementById('rcv-msg').innerHTML = '<p class="callout" style="color:var(--green-dark);font-weight:700;">Saved ' + escapeHtml(r.id) + ' - ' + r.lines + ' line' + (r.lines === 1 ? '' : 's') + '.</p>'; })
+      .then(r => { mfgCloseModal_(); rcvFilter = ''; setRcvSec_('deliveries'); loadRcv_(true); document.getElementById('rcv-msg').innerHTML = '<p class="callout" style="color:var(--green-dark);font-weight:700;">Saved ' + escapeHtml(r.id) + ' - ' + r.lines + ' line' + (r.lines === 1 ? '' : 's') + '.</p>'; })
       .catch(e => { err.textContent = e.message; btn.disabled = false; });
   };
 }
 document.getElementById('rcv-book-btn').onclick = () => { document.getElementById('rcv-msg').innerHTML = ''; openRcvBook_(); };
+document.getElementById('rcv-sup-add').onclick = () => openRcvSupplierEdit_('');
+document.querySelectorAll('[data-rcv-sec]').forEach(b => b.onclick = () => setRcvSec_(b.getAttribute('data-rcv-sec')));
 document.getElementById('rcv-refresh-btn').onclick = () => loadRcv_(true);
 document.getElementById('rcv-search').oninput = () => renderRcv_();
 document.getElementById('rcv-from').onchange = e => { rcvFrom = e.target.value; loadRcv_(true); };
