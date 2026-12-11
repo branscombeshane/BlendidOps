@@ -814,6 +814,9 @@
   .modal-x{position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;
     font-size:16px;line-height:1;color:#000;display:flex;align-items:center;justify-content:center;z-index:2;}
   .modal-x:hover{border-color:#000;}
+/* 11 Dec 2026: recipes = Sage products */
+.cost-notsage{font-size:12px;font-weight:700;color:#8a4b12;background:#fff1e0;border-radius:6px;padding:2px 7px;white-space:nowrap;}
+.cost-sage{font-size:11.5px;font-weight:700;color:#2f5b33;background:#e9f3ea;border-radius:6px;padding:1px 6px;}
 /* 11 Dec 2026: stock-take notes */
 .count-note-btn{background:none;border:0;padding:2px 0;margin-top:2px;color:var(--muted,#6b6b6b);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer;}
 .count-note input{width:100%;min-width:160px;margin-top:4px;padding:6px;border:2px solid var(--line);border-radius:8px;font:inherit;font-size:13px;}
@@ -964,13 +967,14 @@
       <div class="toolbar">
         <button class="btn-primary tb-main" id="cost-new-btn">+ New recipe</button>
         <button class="tool-btn" id="cost-ing-btn">Ingredients</button>
+        <button class="tool-btn hidden" id="cost-del-btn">🗑 Delete recipes</button>
         <button class="icon-tool" id="cost-refresh-btn" title="Refresh">↻</button>
       </div>
     </div>
     <div class="filter-bar">
       <input type="search" class="tb-search" id="cost-search" placeholder="Find a recipe, ingredient or product…" style="flex:1;min-width:220px;">
       <select id="cost-list"></select>
-      <label class="check-label"><input type="checkbox" id="cost-sold"> Sold in Sage only</label>
+      <select id="cost-show"><option value="">All recipes</option><option value="sage">On a Sage product</option><option value="not">Not a Sage product</option></select>
     </div>
     <div id="cost-body"></div>
   </section>
@@ -1057,7 +1061,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.12';
+const SITE_VERSION = '2026-12-11.13';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1694,31 +1698,38 @@ function renderCost_() {
   if (!costData) return;
   const money = costData.withMoney, can = mfgCanManage_();
   document.getElementById('cost-new-btn').classList.toggle('hidden', !can);
+  document.getElementById('cost-del-btn').classList.toggle('hidden', !can);
+  const showSel = document.getElementById('cost-show');
+  showSel.options[2].text = 'Not a Sage product (' + (costData.notSage || 0) + ')';
   const sel = document.getElementById('cost-list');
   const cur = sel.value || localStorage.getItem('df_cost_list') || '';
   sel.innerHTML = `<option value="">All price lists</option>` + costData.priceLists.map(l => `<option ${l === cur ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('');
   const list = sel.value;
   const q = document.getElementById('cost-search').value.trim().toLowerCase();
-  const soldOnly = document.getElementById('cost-sold').checked;
+  const show = showSel.value;
   const rows = costData.recipes.filter(r => (!list || r.prices.some(p => p.priceList === list))
-    && (!soldOnly || r.products.length)
+    && (!show || (show === 'sage') === !!r.sage)
     && (!q || (r.name + ' ' + r.source + ' ' + r.lines.map(l => l.ingredient).join(' ') + ' ' + r.products.map(p => p.product).join(' ') + ' ' + r.prices.map(p => p.priceList).join(' ')).toLowerCase().includes(q)))
     .sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name));
   document.getElementById('cost-count').textContent = rows.length + ' of ' + costData.recipes.length;
   const priceOf = r => { const ps = r.prices.filter(p => !list || p.priceList === list).filter(p => p.price !== null && p.price !== undefined); return ps; };
   const noPrice = costData.ingredients.filter(i => money && i.pricePerKg === null && i.usedIn);
-  let html = money ? `<p class="prep-meta">Cost = ingredients × (1 + <strong>${mfgQty_(costData.upliftPct)}%</strong>)${can ? ' (<a href="#" id="cost-uplift">change</a>)' : ''} + packaging, as in the BLENDID worksheet (×1.1). GP = (price − cost) ÷ price. All prices and costs <strong>excl. VAT</strong> (VAT on ingredients is claimed back); smoothies ${mfgQty_(costData.vatPct)}%${can ? ' (<a href="#" id="cost-vat">change</a>)' : ''}, Frozen products zero-rated.${noPrice.length ? ` <span style="color:var(--crit);">${noPrice.length} ingredient${noPrice.length === 1 ? ' has' : 's have'} no price - those recipes cost too low (marked ⚠). <a href="#" id="cost-noprice">Show them</a>.</span>` : ''}</p>` : '';
-  html += !rows.length ? '<p class="prep-meta">No recipes match.</p>' : `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Recipe</th><th>Size</th><th>Sage product</th><th class="num">Kg</th>${money ? '<th class="num">Cost</th><th class="num">Price</th><th class="num">GP</th>' : '<th>Price lists</th>'}</tr>
+  // 11 Dec 2026 (Shane): every recipe is a Sage product (same name everywhere); the rest are to tie or delete
+  const ns = costData.notSage || 0, nr = costData.noRecipe || 0;
+  let html = can && (ns || nr) ? `<p class="callout warn">${ns ? `<strong>${ns} recipe${ns === 1 ? ' is' : 's are'} not on a Sage product.</strong> Tie each one you use to its Sage product (Edit - it then takes the product's name), and <a href="#" id="cost-del-link">delete the ones you don't use</a>. ` : ''}${nr ? `<a href="#" id="cost-norec-link">${nr} Sage product${nr === 1 ? ' has' : 's have'} no recipe</a>.` : ''}</p>` : '';
+  html += money ? `<p class="prep-meta">Cost = ingredients × (1 + <strong>${mfgQty_(costData.upliftPct)}%</strong>)${can ? ' (<a href="#" id="cost-uplift">change</a>)' : ''} + packaging, as in the BLENDID worksheet (×1.1). GP = (price − cost) ÷ price. All prices and costs <strong>excl. VAT</strong> (VAT on ingredients is claimed back); smoothies ${mfgQty_(costData.vatPct)}%${can ? ' (<a href="#" id="cost-vat">change</a>)' : ''}, Frozen products zero-rated.${noPrice.length ? ` <span style="color:var(--crit);">${noPrice.length} ingredient${noPrice.length === 1 ? ' has' : 's have'} no price - those recipes cost too low (marked ⚠). <a href="#" id="cost-noprice">Show them</a>.</span>` : ''}</p>` : '';
+  html += !rows.length ? '<p class="prep-meta">No recipes match.</p>' : `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Recipe (Sage product)</th><th class="num">Sold a week</th><th class="num">Kg</th>${money ? '<th class="num">Cost</th><th class="num">Price</th><th class="num">GP</th>' : '<th>Price lists</th>'}</tr>
     ${rows.map(r => { const ps = priceOf(r); return `<tr data-cost-recipe="${escapeHtml(r.id)}" style="cursor:pointer;${r.active ? '' : 'opacity:.5;'}">
       <td><strong>${escapeHtml(r.name)}</strong>${r.missing && r.missing.length && money ? ' <span title="Missing prices: ' + escapeHtml(r.missing.join(', ')) + '" style="color:var(--crit);">⚠</span>' : ''}<br><span class="prep-meta">${escapeHtml(r.id)} · ${escapeHtml(r.source)}${r.active ? '' : ' · not in use'}${r.vatPct === 0 ? ' · <strong style="color:#8a6d2e;">0% VAT</strong>' : ''}</span></td>
-      <td>${escapeHtml(r.size || '')}</td>
-      <td>${r.products.length ? r.products.map(p => escapeHtml(p.product) + (p.soldPerWeek ? ` <span class="prep-meta">${mfgQty_(p.soldPerWeek)}/wk</span>` : '')).join('<br>') : '<span class="prep-meta">-</span>'}</td>
+      <td class="num">${r.sage ? (r.soldPerWeek ? mfgQty_(r.soldPerWeek) : '<span class="prep-meta">0</span>') : '<span class="cost-notsage">not a Sage product</span>'}</td>
       <td class="num">${mfgQty_(r.kg)}</td>
       ${money ? `<td class="num">${costR_(r.cost)}</td><td class="num">${ps.length ? ps.map(p => costR_(p.price) + (list ? `<br><span class="prep-meta">${costR_(p.priceIncl)} incl</span>` : `<br><span class="prep-meta">${escapeHtml(p.priceList)}</span>`)).slice(0, list ? 1 : 3).join('<br>') + (!list && ps.length > 3 ? `<br><span class="prep-meta">+${ps.length - 3} more</span>` : '') : '-'}</td>
         <td class="num">${ps.length ? (list ? costGp_(ps[0].gp) : costGp_(Math.min(...ps.map(p => p.gp)))  + (ps.length > 1 ? `<br><span class="prep-meta">lowest</span>` : '')) : '-'}</td>`
         : `<td class="prep-meta">${r.prices.map(p => escapeHtml(p.priceList)).join(', ')}</td>`}</tr>`; }).join('')}</table></div>`;
   document.getElementById('cost-body').innerHTML = html;
   document.querySelectorAll('[data-cost-recipe]').forEach(el => el.onclick = () => openCostRecipe_(el.getAttribute('data-cost-recipe')));
+  const dl = document.getElementById('cost-del-link'); if (dl) dl.onclick = (e) => { e.preventDefault(); openCostDelete_(); };
+  const nl = document.getElementById('cost-norec-link'); if (nl) nl.onclick = (e) => { e.preventDefault(); openCostNoRecipe_(); };
   const up = document.getElementById('cost-uplift');
   if (up) up.onclick = (e) => {
     e.preventDefault();
@@ -1745,7 +1756,7 @@ function openCostRecipe_(id) {
       <td>${l.part ? '&nbsp;&nbsp;' : ''}${escapeHtml(l.ingredient)}</td><td class="num">${mfgQty_(l.kg * 1000)} g</td><td class="num"><strong>${mfgQty_(Math.round(l.kg * n * 1000) / 1000)} kg</strong></td>
       ${money ? `<td class="num">${l.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(l.pricePerKg)}</td><td class="num">${costR_(l.cost)}</td>` : ''}</tr>`).join('')}
     <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(r.kg * 1000)} g</strong></td><td class="num"><strong>${mfgQty_(Math.round(r.kg * n * 1000) / 1000)} kg</strong></td>${money ? `<td></td><td class="num"><strong>${costR_(r.ingredientCost)}</strong></td>` : ''}</tr></table>`;
-  mfgModal_(r.name + (r.size ? ' ' + r.size : ''), `${r.id} · ${r.source}${r.active ? '' : ' · not in use'}${r.updatedBy && r.updatedBy !== 'Import BLENDID.xlsx' ? ' · changed by ' + r.updatedBy : ''}`,
+  mfgModal_(r.name + (!r.sage && r.size ? ' ' + r.size : ''), `${r.id} · ${r.source}${r.active ? '' : ' · not in use'}${r.updatedBy && r.updatedBy !== 'Import BLENDID.xlsx' ? ' · changed by ' + r.updatedBy : ''}`,
     `<div class="prep-meta" style="margin-bottom:6px;">Make <input type="number" id="cost-scale" value="1" min="1" step="1" inputmode="numeric" style="width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;"> → kg of each ingredient:</div>
     <div id="cost-lines">${body(1)}</div>
     ${money ? `<div class="impact-verdict same" style="margin-top:10px;">Cost <strong>${costR_(r.cost)}</strong> = ${costR_(r.ingredientCost)} ingredients × ${mfgQty_(1 + costData.upliftPct / 100)}${r.packaging ? ' + ' + costR_(r.packaging) + ' packaging' : ''}${r.missing.length ? `<br><span style="color:var(--crit);">Missing prices: ${escapeHtml(r.missing.join(', '))} - cost too low.</span>` : ''}</div>
@@ -1753,30 +1764,35 @@ function openCostRecipe_(id) {
       <div class="prep-meta" id="cost-vat-line">VAT: <strong>${escapeHtml(costVatLabel_(r.vatPct, r.vatWhy))}</strong>${r.vatWhy === 'set' ? ' (set on this recipe)' : r.vatWhy === 'frozen' ? '' : ' (standard)'} · prices and cost excl. VAT</div>
       ${r.prices.length ? `<table class="prep-table"><tr><th>Price list</th><th class="num">Price excl</th><th class="num">Incl VAT</th><th class="num">GP</th><th class="num">Profit each</th></tr>${r.prices.map(p => `<tr><td>${escapeHtml(p.priceList)}</td><td class="num">${costR_(p.price)}</td><td class="num">${p.priceIncl === null || p.priceIncl === undefined ? '-' : costR_(p.priceIncl)}</td><td class="num">${costGp_(p.gp)}</td><td class="num">${p.price ? costR_(p.price - r.cost) : '-'}</td></tr>`).join('')}</table>` : '<p class="prep-meta">On no price list.</p>'}` : ''}
     <h3 style="margin:14px 0 4px;font-size:15px;">Sage product</h3>
-    ${r.products.length ? r.products.map(p => `<div>${escapeHtml(p.product)}${p.soldPerWeek ? ` <span class="prep-meta">· about ${mfgQty_(p.soldPerWeek)} a week</span>` : ''}</div>`).join('') : '<p class="prep-meta">Not tied to a Sage product.</p>'}
+    ${r.sage ? r.products.map(p => `<div>${escapeHtml(p.product)}${p.soldPerWeek ? ` <span class="prep-meta">· about ${mfgQty_(p.soldPerWeek)} a week</span>` : ''}</div>`).join('') : `<p class="cost-notsage" style="display:inline-block;">Not a Sage product</p><p class="prep-meta">${can ? 'Edit it and pick its Sage product (the recipe then takes that name), or delete it if it is not used.' : ''}</p>`}
     ${r.notes ? `<p class="prep-meta">Notes: ${escapeHtml(r.notes)}</p>` : ''}
-    ${can ? `<div style="display:flex;gap:8px;margin-top:14px;"><button class="btn-primary" id="cost-edit" style="flex:1;">Edit</button><button class="btn-secondary" id="cost-copy" style="flex:1;">Copy as a new recipe</button></div>` : ''}`, true);
+    ${can ? `<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;"><button class="btn-primary" id="cost-edit" style="flex:1;">Edit</button><button class="btn-secondary" id="cost-copy" style="flex:1;">Copy as a new recipe</button><button class="btn-secondary" id="cost-del1" style="flex:1;color:var(--crit);">Delete</button></div>` : ''}`, true);
+  const d1 = document.getElementById('cost-del1'); if (d1) d1.onclick = () => costDeleteIds_([r.id]);
   document.getElementById('cost-scale').oninput = (e) => { document.getElementById('cost-lines').innerHTML = body(Math.max(0, Number(e.target.value) || 0)); };
   const ed = document.getElementById('cost-edit'); if (ed) ed.onclick = () => openCostEdit_(r, false);
   const cp = document.getElementById('cost-copy'); if (cp) cp.onclick = () => openCostEdit_(r, true);
 }
-function openCostEdit_(r, copy) {
+function openCostEdit_(r, copy, forProduct) {
   const isNew = !r || copy;
-  r = r || { name: '', size: '350ml', active: true, packaging: null, notes: '', lines: [], prices: [], products: [], vatSet: false };
+  r = r || { name: '', size: '', active: true, packaging: null, notes: '', lines: [], prices: [], products: [], vatSet: false };
+  const ownProduct = isNew ? (forProduct || '') : (r.sage ? r.products[0].product : '');
   const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
   const lineRow = l => `<tr class="ce-line"><td><input class="ce-ing" list="ce-ing-list" value="${escapeHtml(l.ingredient || '')}" style="width:100%;${inp}"></td>
     <td><input class="ce-kg" type="number" min="0" step="any" inputmode="decimal" value="${l.kg ? Math.round(l.kg * 1000 * 1000) / 1000 : ''}" style="width:80px;${inp}"></td>
     <td><select class="ce-part" style="${inp}"><option value="">Main</option><option ${l.part === 'Powerball' ? 'selected' : ''}>Powerball</option></select></td>
     <td class="num ce-rkg prep-meta"></td><td class="num ce-cost" style="font-weight:700;"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
   const priceRow = p => `<tr class="ce-price"><td><input class="ce-pl" list="ce-pl-list" value="${escapeHtml(p.priceList || '')}" style="width:100%;${inp}"></td><td><input class="ce-pr" type="number" min="0" step="any" value="${p.price === null || p.price === undefined ? '' : p.price}" style="width:90px;${inp}"></td><td class="num ce-incl prep-meta"></td><td class="num ce-gp"></td><td class="num ce-profit"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
-  const prodRow = p => `<tr class="ce-prod"><td><input class="ce-pd" list="ce-pd-list" value="${escapeHtml(p || '')}" style="width:100%;${inp}"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
-  mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.',
+  // 11 Dec 2026: one Sage product per recipe; the recipe is called by that product's name (offered: products with no recipe yet)
+  const freeProducts = (costData.sageProducts || []).filter(p => !p.recipeId || (!isNew && p.recipeId === r.id));
+  mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, (isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.') + ' The recipe is called by its Sage product\'s name.',
     `<datalist id="ce-ing-list">${costData.ingredients.map(i => `<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
     <datalist id="ce-pl-list">${costData.priceLists.map(l => `<option value="${escapeHtml(l)}">`).join('')}</datalist>
-    <datalist id="ce-pd-list">${(costData.sageProducts || []).map(p => `<option value="${escapeHtml(p.product)}">`).join('')}</datalist>
+    <datalist id="ce-pd-list">${freeProducts.map(p => `<option value="${escapeHtml(p.product)}">${p.sold ? escapeHtml(mfgQty_(p.sold) + ' sold lately') : ''}</option>`).join('')}</datalist>
+    <div class="field"><label for="ce-product">Sage product this recipe makes${isNew ? '' : ' (empty = not a Sage product)'}</label>
+      <input type="text" id="ce-product" list="ce-pd-list" autocomplete="off" value="${escapeHtml(ownProduct)}" placeholder="Start typing the product's name as in Sage…">
+      ${!isNew && !r.sage ? `<div class="prep-meta" style="margin-top:4px;">Now called "${escapeHtml(r.name)}" - not a Sage product. Pick its product and the recipe takes that name.</div>` : ''}</div>
+    <input type="hidden" id="ce-name" value="${escapeHtml(isNew ? '' : r.name)}"><input type="hidden" id="ce-size" value="${escapeHtml(r.size || '')}">
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <div class="field" style="flex:2;min-width:200px;"><label>Name</label><input type="text" id="ce-name" value="${escapeHtml(copy ? r.name + ' (copy)' : r.name)}"></div>
-      <div class="field" style="flex:1;min-width:90px;"><label>Size</label><input type="text" id="ce-size" value="${escapeHtml(r.size || '')}" placeholder="350ml"></div>
       <div class="field" style="flex:1;min-width:110px;"><label>Packaging (R each)</label><input type="number" min="0" step="any" id="ce-pack" value="${r.packaging === null || r.packaging === undefined ? '' : r.packaging}"></div>
       <div class="field" style="flex:1;min-width:170px;"><label>VAT on the selling price</label>${costVatSelect_('ce-vat', r.vatSet ? r.vatPct : null, '')}</div>
     </div>
@@ -1797,10 +1813,6 @@ function openCostEdit_(r, copy) {
     <h3 style="margin:14px 0 4px;font-size:15px;">Price lists</h3>
     <table class="prep-table" id="ce-prices"><tr><th>Price list (customer)</th><th>Price R excl VAT</th><th class="num">Incl VAT</th><th class="num">GP</th><th class="num">Profit each</th><th></th></tr>${r.prices.map(priceRow).join('')}</table>
     <button class="btn-secondary" id="ce-add-price" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ price list</button>
-    <h3 style="margin:14px 0 4px;font-size:15px;">Sage product(s) made with this recipe</h3>
-    <table class="prep-table" id="ce-prods">${(copy ? [] : r.products.map(p => p.product)).map(prodRow).join('')}</table>
-    <button class="btn-secondary" id="ce-add-prod" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ Sage product</button>
-    <p class="prep-meta">A Sage product belongs to one recipe: adding it here takes it off any other.</p>
     <div class="field"><label>Notes</label><input type="text" id="ce-notes" value="${escapeHtml(r.notes || '')}"></div>
     <label class="prep-meta" style="display:block;margin:6px 0;"><input type="checkbox" id="ce-active" ${r.active ? 'checked' : ''}> In use (untick for old / trial recipes)</label>
     <button class="btn-primary" id="ce-save" style="width:100%;margin-top:8px;">Save recipe</button>
@@ -1824,7 +1836,7 @@ function openCostEdit_(r, copy) {
     document.getElementById('ce-costbox').innerHTML = `Cost each <strong>${costR_(cost)}</strong> = ${costR_(ic)} ingredients × ${mfgQty_(1 + up / 100)}${pack ? ' + ' + costR_(pack) + ' packaging' : ''}` +
       (missing.length ? `<br><span style="color:var(--crit);">No price for: ${escapeHtml(missing.join(', '))} - cost too low.</span>` : '');
     // VAT: chosen, else automatic (Frozen name or only Frozen Sage products = 0%, else standard)
-    const nm = document.getElementById('ce-name').value, prods = [...document.querySelectorAll('.ce-pd')].map(i => i.value.trim()).filter(Boolean);
+    const nm = document.getElementById('ce-name').value, prods = [document.getElementById('ce-product').value.trim()].filter(Boolean);
     const frozen = /^\s*frozen\b/i.test(nm) || (prods.length > 0 && prods.every(x => /^\s*frozen\b/i.test(x)));
     const autoVat = frozen ? 0 : costData.vatPct;
     const vsel = document.getElementById('ce-vat');
@@ -1861,11 +1873,15 @@ function openCostEdit_(r, copy) {
   recalc();
   document.getElementById('ce-add-line').onclick = () => { document.getElementById('ce-lines').insertAdjacentHTML('beforeend', lineRow({})); wire(); recalc(); };
   document.getElementById('ce-add-price').onclick = () => { document.getElementById('ce-prices').insertAdjacentHTML('beforeend', priceRow({})); wire(); recalc(); };
-  document.getElementById('ce-add-prod').onclick = () => { document.getElementById('ce-prods').insertAdjacentHTML('beforeend', prodRow('')); wire(); };
   document.getElementById('ce-save').onclick = () => {
     const lines = [...document.querySelectorAll('.ce-line')].map(tr => ({ ingredient: tr.querySelector('.ce-ing').value.trim(), kg: (Number(tr.querySelector('.ce-kg').value) || 0) / 1000, part: tr.querySelector('.ce-part').value })).filter(l => l.ingredient);
     const prices = [...document.querySelectorAll('.ce-price')].map(tr => ({ priceList: tr.querySelector('.ce-pl').value.trim(), price: tr.querySelector('.ce-pr').value.trim() })).filter(p => p.priceList);
-    const products = [...document.querySelectorAll('.ce-pd')].map(i => i.value.trim()).filter(Boolean);
+    const product = document.getElementById('ce-product').value.replace(/\s+/g, ' ').trim();
+    if (!product && (isNew || r.sage)) { alert(isNew ? 'Pick the Sage product this recipe makes - the recipe takes its name.' : 'Pick the Sage product (a recipe on a Sage product can not be untied here).'); return; }
+    const known = (costData.sageProducts || []).find(p => p.product.toLowerCase() === product.toLowerCase());
+    if (product && known && known.recipeId && known.recipeId !== r.id) { alert(known.product + ' already has a recipe (' + known.recipeId + ') - change that one, or delete it first.'); return; }
+    if (product && !known && !confirm('"' + product + '" is not a product the app has seen in Sage yet.\n\nUse it anyway? It must be spelt exactly as in Sage.')) return;
+    const products = product ? [known ? known.product : product] : [];
     const btn = document.getElementById('ce-save'); btn.disabled = true;
     apiPost('blendidSaveRecipe', { id: isNew ? '' : r.id, name: document.getElementById('ce-name').value.trim(), size: document.getElementById('ce-size').value.trim(), packaging: document.getElementById('ce-pack').value.trim(),
       notes: document.getElementById('ce-notes').value.trim(), active: document.getElementById('ce-active').checked, vatPct: document.getElementById('ce-vat').value, lines: lines, prices: prices, products: products }, { loadingLabel: 'Saving recipe…' })
@@ -1873,10 +1889,55 @@ function openCostEdit_(r, copy) {
       .catch(err => { alert(err.message); btn.disabled = false; });
   };
   const del = document.getElementById('ce-delete');
-  if (del) del.onclick = () => {
-    if (!confirm('Delete ' + r.name + ' (' + r.id + ')? Its price lists and Sage product link go too. Unticking "In use" keeps it instead.')) return;
-    apiPost('blendidDeleteRecipe', { id: r.id }, { loadingLabel: 'Deleting…' }).then(() => { mfgCloseModal_(); loadCost_(true); }).catch(err => alert(err.message));
+  if (del) del.onclick = () => costDeleteIds_([r.id]);
+}
+// 11 Dec 2026 (Shane): delete recipes that are not used - one, or many at once (server keeps a backup of each)
+function costDeleteIds_(ids) {
+  const rs = ids.map(id => costData.recipes.find(x => x.id === id)).filter(Boolean);
+  if (!rs.length) return;
+  const sage = rs.filter(r => r.sage);
+  const names = rs.slice(0, 12).map(r => '• ' + r.name + ' (' + r.id + ')').join('\n') + (rs.length > 12 ? '\n… and ' + (rs.length - 12) + ' more' : '');
+  if (!confirm('Delete ' + rs.length + ' recipe' + (rs.length === 1 ? '' : 's') + '?\n\n' + names + '\n\nTheir ingredients, price lists' + (sage.length ? ' and Sage product link (' + sage.length + ' ON A SAGE PRODUCT - those products lose their costing)' : '') + ' go too.')) return;
+  apiPost('blendidDeleteRecipes', { ids: rs.map(r => r.id) }, { loadingLabel: 'Deleting ' + rs.length + ' recipe' + (rs.length === 1 ? '' : 's') + '…' })
+    .then(res => { mfgCloseModal_(); loadCost_(true); alert(res.count + ' recipe' + (res.count === 1 ? '' : 's') + ' deleted.'); })
+    .catch(err => alert(err.message));
+}
+function openCostDelete_() {
+  let show = 'not';
+  mfgModal_('Delete recipes', 'Tick the recipes you don\'t use and delete them in one go. Recipes on a Sage product are left out unless you show all.',
+    `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+      <input type="search" id="cd-find" placeholder="Find…" style="flex:1;min-width:180px;padding:8px;border:2px solid var(--line);border-radius:8px;">
+      <select id="cd-show" style="padding:8px;border:2px solid var(--line);border-radius:8px;"><option value="not">Not a Sage product</option><option value="all">All recipes</option></select>
+      <label class="prep-meta"><input type="checkbox" id="cd-all"> Tick all shown</label>
+      <button class="btn-primary" id="cd-go" style="padding:8px 14px;background:var(--crit);border-color:var(--crit);" disabled>Delete 0 recipes</button></div>
+    <div id="cd-list"></div>`, true);
+  const ticked = new Set();
+  const count = () => { const b = document.getElementById('cd-go'); b.textContent = 'Delete ' + ticked.size + ' recipe' + (ticked.size === 1 ? '' : 's'); b.disabled = !ticked.size; };
+  const draw = () => {
+    const q = document.getElementById('cd-find').value.trim().toLowerCase();
+    const rows = costData.recipes.filter(r => (show === 'all' || !r.sage) && (!q || (r.name + ' ' + r.id + ' ' + r.source + ' ' + r.prices.map(p => p.priceList).join(' ')).toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    document.getElementById('cd-list').innerHTML = !rows.length ? '<p class="prep-meta">Nothing to show.</p>' : `<table class="prep-table"><tr><th></th><th>Recipe</th><th>Price lists</th></tr>${rows.map(r => `<tr>
+      <td><input type="checkbox" data-cd="${escapeHtml(r.id)}" ${ticked.has(r.id) ? 'checked' : ''} style="width:20px;height:20px;"></td>
+      <td><strong>${escapeHtml(r.name)}</strong><br><span class="prep-meta">${escapeHtml(r.id)} · ${escapeHtml(r.source)}${r.active ? '' : ' · not in use'}</span>${r.sage ? ' <span class="cost-sage">Sage product</span>' : ''}</td>
+      <td class="prep-meta">${escapeHtml(r.prices.map(p => p.priceList).join(', ') || '-')}</td></tr>`).join('')}</table>`;
+    document.querySelectorAll('[data-cd]').forEach(c => c.onchange = () => { const id = c.getAttribute('data-cd'); if (c.checked) ticked.add(id); else ticked.delete(id); count(); });
+    const all = document.getElementById('cd-all');
+    all.checked = rows.length > 0 && rows.every(r => ticked.has(r.id));
+    all.onchange = () => { rows.forEach(r => all.checked ? ticked.add(r.id) : ticked.delete(r.id)); draw(); count(); };
   };
+  document.getElementById('cd-find').oninput = draw;
+  document.getElementById('cd-show').onchange = (e) => { show = e.target.value; draw(); };
+  document.getElementById('cd-go').onclick = () => costDeleteIds_([...ticked]);
+  draw(); count();
+}
+// Sage products with no recipe yet (sold lately or on the product list) -> start one with the product picked
+function openCostNoRecipe_() {
+  const list = (costData.sageProducts || []).filter(p => !p.recipeId);
+  mfgModal_('Sage products with no recipe', 'Products Blendid sells (or has on its product list) that no recipe makes yet. Frozen products are packed from bulk fruit, so they are not listed.',
+    !list.length ? '<p class="prep-meta">Every Sage product has a recipe.</p>' : `<table class="prep-table"><tr><th>Sage product</th><th class="num">Sold lately</th><th></th></tr>${list.map(p => `<tr><td>${escapeHtml(p.product)}</td><td class="num">${p.sold ? mfgQty_(p.sold) : '-'}</td>
+      <td><button class="btn-secondary" data-nr="${escapeHtml(p.product)}" style="padding:4px 10px;font-size:13px;">+ Recipe</button></td></tr>`).join('')}</table>`, true);
+  document.querySelectorAll('[data-nr]').forEach(b => b.onclick = () => openCostEdit_(null, false, b.getAttribute('data-nr')));
 }
 function openCostIngredients_(noPriceOnly) {
   const money = costData.withMoney, can = mfgCanManage_();
@@ -3090,7 +3151,8 @@ document.getElementById('cost-new-btn').onclick = () => { if (costData) openCost
 document.getElementById('cost-ing-btn').onclick = () => { if (costData) openCostIngredients_(false); };
 document.getElementById('cost-search').oninput = () => renderCost_();
 document.getElementById('cost-list').onchange = (e) => { localStorage.setItem('df_cost_list', e.target.value); renderCost_(); };
-document.getElementById('cost-sold').onchange = () => renderCost_();
+document.getElementById('cost-show').onchange = () => renderCost_();
+document.getElementById('cost-del-btn').onclick = () => { if (costData) openCostDelete_(); };
 document.getElementById('ord-refresh-btn').onclick = () => loadOrders_(true);
 document.querySelectorAll('[data-ord-view]').forEach(b => b.onclick = () => setOrdView_(b.getAttribute('data-ord-view')));
 document.getElementById('oh-mode').onchange = () => loadOrdHistory_(true);
