@@ -1087,7 +1087,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.18';
+const SITE_VERSION = '2026-12-11.19';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1816,7 +1816,7 @@ function openCostEdit_(r, copy, forProduct) {
   mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, (isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.') + ' The recipe is called by its Sage product\'s name.',
     `<datalist id="ce-ing-list">${costData.ingredients.map(i => `<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
     <datalist id="ce-pl-list">${costData.priceLists.map(l => `<option value="${escapeHtml(l)}">`).join('')}</datalist>
-    <datalist id="ce-pd-list">${freeProducts.map(p => `<option value="${escapeHtml(p.product)}">${p.sold ? escapeHtml(mfgQty_(p.sold) + ' sold lately') : ''}</option>`).join('')}</datalist>
+    <datalist id="ce-pd-list">${freeProducts.map(p => `<option value="${escapeHtml(p.product)}">${p.sold ? escapeHtml(mfgQty_(p.sold) + ' sold lately') : p.listOnly ? 'on Sage, not sold lately' : ''}</option>`).join('')}</datalist>
     <div class="field"><label for="ce-product">Sage product this recipe makes${isNew ? '' : ' (empty = not a Sage product)'}</label>
       <input type="text" id="ce-product" list="ce-pd-list" autocomplete="off" value="${escapeHtml(ownProduct)}" placeholder="Start typing the product's name as in Sage…">
       ${!isNew && !r.sage ? `<div class="prep-meta" style="margin-top:4px;">Now called "${escapeHtml(r.name)}" - not a Sage product. Pick its product and the recipe takes that name.</div>` : ''}</div>
@@ -1962,10 +1962,15 @@ function openCostDelete_() {
 }
 // Sage products with no recipe yet (sold lately or on the product list) -> start one with the product picked
 function openCostNoRecipe_() {
-  const list = (costData.sageProducts || []).filter(p => !p.recipeId);
+  const all = (costData.sageProducts || []).filter(p => !p.recipeId), list = all.filter(p => !p.listOnly), rest = all.filter(p => p.listOnly);
+  const row = p => `<tr><td>${escapeHtml(p.product)}</td><td class="num">${p.sold ? mfgQty_(p.sold) : '-'}</td>
+      <td><button class="btn-secondary" data-nr="${escapeHtml(p.product)}" style="padding:4px 10px;font-size:13px;">+ Recipe</button></td></tr>`;
+  // 11 Dec 2026: every active item on Blendid's Sage item list is offered; the ones not sold lately sit in their own list
   mfgModal_('Sage products with no recipe', 'Products Blendid sells (or has on its product list) that no recipe makes yet. Frozen products are packed from bulk fruit, so they are not listed.',
-    !list.length ? '<p class="prep-meta">Every Sage product has a recipe.</p>' : `<table class="prep-table"><tr><th>Sage product</th><th class="num">Sold lately</th><th></th></tr>${list.map(p => `<tr><td>${escapeHtml(p.product)}</td><td class="num">${p.sold ? mfgQty_(p.sold) : '-'}</td>
-      <td><button class="btn-secondary" data-nr="${escapeHtml(p.product)}" style="padding:4px 10px;font-size:13px;">+ Recipe</button></td></tr>`).join('')}</table>`, true);
+    (!list.length ? '<p class="prep-meta">Every product sold lately has a recipe.</p>' : `<table class="prep-table"><tr><th>Sage product</th><th class="num">Sold lately</th><th></th></tr>${list.map(row).join('')}</table>`)
+    + (rest.length ? `<details style="margin-top:12px;"><summary style="cursor:pointer;font-weight:700;">Also on Sage, not sold in the last ${costData.salesWindow && costData.salesWindow.days || 28} days (${rest.length})</summary>
+      <p class="prep-meta">Active items on Blendid's Sage item list (read nightly). Give them a recipe only if Blendid makes them.</p>
+      <table class="prep-table">${rest.map(row).join('')}</table></details>` : ''), true);
   document.querySelectorAll('[data-nr]').forEach(b => b.onclick = () => openCostEdit_(null, false, b.getAttribute('data-nr')));
 }
 function openCostIngredients_(noPriceOnly) {
