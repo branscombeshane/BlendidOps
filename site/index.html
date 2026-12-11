@@ -929,7 +929,6 @@
       <button class="sub-tab active" data-cpt-sec="overview">On the way <span class="sub-badge" id="cpt-transit-count">0</span></button>
       <button class="sub-tab" data-cpt-sec="stock">Stock per product</button>
       <button class="sub-tab" data-cpt-sec="transfers">Transfers received</button>
-      <button class="sub-tab hidden" data-cpt-sec="customers">Customers <span class="sub-badge" id="cpt-cust-count"></span></button>
       <button class="sub-tab" data-cpt-sec="settings">Settings</button>
     </div>
     <div data-cpt-part="overview"><div id="cpt-transit"></div></div>
@@ -938,7 +937,8 @@
       <div id="cpt-products"></div>
     </div>
     <div data-cpt-part="transfers" class="panel hidden"><div id="cpt-recent"></div></div>
-    <div data-cpt-part="customers" class="panel hidden"><div id="cpt-customers-wrap" class="hidden"><div id="cpt-customers"></div></div></div>
+    <!-- 11 Dec 2026 (Shane): Customers tab removed - branches come from the Sage category on each order -->
+    <div id="cpt-customers-wrap" class="hidden"><span id="cpt-cust-count"></span><div id="cpt-customers"></div></div>
     <div data-cpt-part="settings" class="panel hidden"><div id="cpt-note"></div></div>
   </section>
 
@@ -1040,7 +1040,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.7';
+const SITE_VERSION = '2026-12-11.8';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2485,12 +2485,11 @@ function renderCpt_() {
     tile('send', send.length, 'To send down', `Below ${d.coverDays} days of Cape Town's sales after its orders. Tap to list them.`, send.length ? 'warn' : '') +
     tile('short', short.length, 'Short for orders', 'Cape Town orders waiting with not enough there or on the way. Tap to list them.', short.length ? 'crit' : '') +
     tile('orders', d.openOrders !== undefined ? d.openOrders : d.toPrint, 'Orders open', 'Cape Town customers\' orders not completed yet. Tap to go to them.', '') +
-    (mgr ? tile('cust', d.customersUnset, 'Customers to place', 'New customers not marked Jhb or Cape Town yet (counted as Jhb). Tap to see them.', d.customersUnset ? 'warn' : '') : '');
+    '';
   document.querySelectorAll('[data-cpt-filter]').forEach(el => el.onclick = () => {
     const k = el.getAttribute('data-cpt-filter');
     if (k === 'orders') { ordBranch = 'Cape Town'; localStorage.setItem('bl_ord_branch', ordBranch); ordData = null; setMfgTab_('orders'); return; }
     if (k === 'transit') { setCptSec_('overview'); return; }
-    if (k === 'cust') { setCptSec_('customers'); return; }
     if (k === 'load') { openCptLoad_(); return; }
     setCptSec_('stock');
     cptFilter = cptFilter === k ? '' : k; renderCpt_();
@@ -2566,9 +2565,7 @@ function renderCpt_() {
       <td>${t.status === 'Received' ? fmtTime(t.receivedAt) + '<br><span class="prep-meta">' + escapeHtml(t.receivedBy) + '</span>' : '-'}</td><td class="num">${mfgQty_(t.units)}</td>
       <td class="num">${t.status === 'Received' ? mfgQty_(t.unitsReceived) + (t.short ? `<br><span style="color:var(--crit);font-weight:700;">${mfgQty_(t.short)} short</span>` : '') : '-'}</td><td class="prep-meta">${escapeHtml(t.ref || '')}</td></tr>`).join('')}</table></div>`;
   // customers (managers)
-  document.getElementById('cpt-customers-wrap').classList.toggle('hidden', !mgr);
-  document.querySelector('[data-cpt-sec="customers"]').classList.toggle('hidden', !mgr);
-  if (!mgr && cptSec === 'customers') setCptSec_('overview');
+  document.getElementById('cpt-customers-wrap').classList.add('hidden');
   if (mgr) {
     document.getElementById('cpt-cust-count').textContent = d.cptCustomers + ' Cape Town';
     const ss = d.sageSync;
@@ -2978,7 +2975,7 @@ function setStkSec_(k) {
   document.querySelectorAll('[data-stk-part]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-stk-part') !== k));
   document.querySelectorAll('[data-stk-sec]').forEach(b => b.classList.toggle('active', b.getAttribute('data-stk-sec') === k));
 }
-let cptSec = ['overview', 'stock', 'transfers', 'customers', 'settings'].indexOf(localStorage.getItem('bl_cpt_sec')) >= 0 ? localStorage.getItem('bl_cpt_sec') : 'overview';
+let cptSec = ['overview', 'stock', 'transfers', 'settings'].indexOf(localStorage.getItem('bl_cpt_sec')) >= 0 ? localStorage.getItem('bl_cpt_sec') : 'overview';
 function setCptSec_(k) {
   cptSec = k; localStorage.setItem('bl_cpt_sec', k);
   document.querySelectorAll('[data-cpt-part]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-cpt-part') !== k));
