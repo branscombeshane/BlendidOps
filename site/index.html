@@ -1087,7 +1087,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.17';
+const SITE_VERSION = '2026-12-11.18';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1979,9 +1979,9 @@ function openCostIngredients_(noPriceOnly) {
       <button class="btn-secondary" id="ci-del" disabled style="padding:8px 12px;color:var(--crit);">🗑 Delete ticked (0)</button>` : ''}
     </div>`; })()}
     <table class="prep-table"><tr>${can && !noPriceOnly ? '<th></th>' : ''}<th>Ingredient</th>${money ? '<th class="num">R per kg excl</th><th class="num">VAT</th><th class="num">Incl VAT</th>' : ''}<th class="num">In recipes</th><th class="num">Kg a week</th>${can ? '<th></th>' : ''}</tr>
-    ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}" data-ci-used="${i.usedIn ? 1 : 0}">${can && !noPriceOnly ? `<td>${i.usedIn ? '' : `<input type="checkbox" data-ci-tick="${escapeHtml(i.name)}" data-ci-also="${(i.alsoFor || []).length ? 1 : ''}" title="Tick to delete (in no recipe)">`}</td>` : ''}<td>${escapeHtml(i.name)}${!i.usedIn && (i.alsoFor || []).length ? `<br><span class="prep-meta" style="color:#a35f00;">⚠ Also ${escapeHtml(i.alsoFor.join('; '))}</span>` : ''}${i.blend ? `<br><span class="prep-meta" style="color:#8a6d2e;">Priced from the blend: ${escapeHtml(i.blend)}${money && i.sheetPrice !== undefined && i.sheetPrice !== null ? ' (list price ' + costR_(i.sheetPrice) + ' not used)' : ''}</span>` : ''}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
+    ${list.map(i => `<tr data-ci="${escapeHtml(i.name.toLowerCase())}" data-ci-used="${i.usedIn ? 1 : 0}">${can && !noPriceOnly ? `<td>${i.usedIn ? '' : `<input type="checkbox" data-ci-tick="${escapeHtml(i.name)}" data-ci-also="${(i.alsoFor || []).length ? 1 : ''}" title="Tick to delete (in no recipe)">`}</td>` : ''}<td><a href="#" data-ci-open="${escapeHtml(i.name)}" title="Which recipes use it">${escapeHtml(i.name)}</a>${!i.usedIn && (i.alsoFor || []).length ? `<br><span class="prep-meta" style="color:#a35f00;">⚠ Also ${escapeHtml(i.alsoFor.join('; '))}</span>` : ''}${i.blend ? `<br><span class="prep-meta" style="color:#8a6d2e;">Priced from the blend: ${escapeHtml(i.blend)}${money && i.sheetPrice !== undefined && i.sheetPrice !== null ? ' (list price ' + costR_(i.sheetPrice) + ' not used)' : ''}</span>` : ''}${i.notes ? `<br><span class="prep-meta">${escapeHtml(i.notes)}</span>` : ''}</td>
       ${money ? `<td class="num">${i.pricePerKg === null ? '<span style="color:var(--crit);">no price</span>' : costR_(i.pricePerKg)}</td><td class="num">${mfgQty_(i.vatPct)}%${i.vatSet ? '' : ' <span class="prep-meta">auto</span>'}</td><td class="num">${i.priceInclVat === null || i.priceInclVat === undefined ? '-' : costR_(i.priceInclVat)}</td>` : ''}
-      <td class="num">${i.usedIn}</td><td class="num">${i.kgPerWeek ? mfgQty_(i.kgPerWeek) : '-'}</td>
+      <td class="num">${i.usedIn ? `<a href="#" data-ci-open="${escapeHtml(i.name)}" title="Which recipes use it">${i.usedIn}</a>` : '0'}</td><td class="num">${i.kgPerWeek ? mfgQty_(i.kgPerWeek) : '-'}</td>
       ${can ? `<td><button class="btn-secondary" data-ci-edit="${escapeHtml(i.name)}" style="padding:4px 10px;font-size:13px;">Edit</button></td>` : ''}</tr>`).join('')}</table>
     ${can ? '<button class="btn-primary" id="ci-new" style="width:100%;margin-top:10px;">+ New ingredient</button>' : ''}`, true);
   // 11 Dec 2026 (Shane): delete ingredients that are in no recipe. "Tick all" leaves out ones whose price/name is used elsewhere
@@ -1993,6 +1993,7 @@ function openCostIngredients_(noPriceOnly) {
   const ticked = () => [...document.querySelectorAll('[data-ci-tick]:checked')];
   const count = () => { const b = document.getElementById('ci-del'); if (b) { const n = ticked().length; b.textContent = '🗑 Delete ticked (' + n + ')'; b.disabled = !n; } };
   document.getElementById('ci-find').oninput = filt;
+  document.querySelectorAll('[data-ci-open]').forEach(a => a.onclick = e => { e.preventDefault(); openCostIngredientUse_(a.getAttribute('data-ci-open'), noPriceOnly); });
   if (document.getElementById('ci-show')) document.getElementById('ci-show').onchange = filt;
   document.querySelectorAll('[data-ci-tick]').forEach(x => x.onchange = count);
   const all = document.getElementById('ci-all');
@@ -2028,6 +2029,29 @@ function openCostIngredients_(noPriceOnly) {
   };
   document.querySelectorAll('[data-ci-edit]').forEach(b => b.onclick = () => edit(costData.ingredients.find(x => x.name === b.getAttribute('data-ci-edit'))));
   const nw = document.getElementById('ci-new'); if (nw) nw.onclick = () => edit(null);
+}
+// 11 Dec 2026 (Shane: "when clicking the ingredient please show which recipes it's in"): the recipes that use one ingredient,
+// how much each takes and what they sell; a recipe opens its card, Back returns to the ingredient list.
+function openCostIngredientUse_(name, noPriceOnly) {
+  const key = String(name).toLowerCase(), i = costData.ingredients.find(x => x.name.toLowerCase() === key);
+  const uses = costData.recipes.map(r => ({ r: r, kg: r.lines.filter(l => l.ingredient.toLowerCase() === key).reduce((a, l) => a + l.kg, 0), parts: [...new Set(r.lines.filter(l => l.ingredient.toLowerCase() === key && l.part).map(l => l.part))] }))
+    .filter(u => u.kg > 0 || u.r.lines.some(l => l.ingredient.toLowerCase() === key)).sort((a, b) => a.r.name.localeCompare(b.r.name));
+  const can = mfgCanManage_();
+  mfgModal_(name, uses.length ? 'In ' + uses.length + ' recipe' + (uses.length === 1 ? '' : 's') + (i && i.kgPerWeek ? ' · about ' + mfgQty_(i.kgPerWeek) + ' kg a week at the sales pace' : '') + '. Tap a recipe to open it.' : 'In no recipe.',
+    `${uses.length ? `<table class="prep-table"><tr><th>Recipe</th><th class="num">Each takes</th><th class="num">Sold a week</th></tr>
+      ${uses.map(u => `<tr data-ciu-recipe="${escapeHtml(u.r.id)}" style="cursor:pointer;${u.r.active ? '' : 'opacity:.55;'}">
+        <td><strong>${escapeHtml(u.r.name)}</strong>${!u.r.sage && u.r.size ? ' ' + escapeHtml(u.r.size) : ''}<br><span class="prep-meta">${escapeHtml(u.r.id)}${u.r.sage ? '' : ' · not a Sage product'}${u.r.active ? '' : ' · not in use'}${u.parts.length ? ' · ' + escapeHtml(u.parts.join(', ')) : ''}</span></td>
+        <td class="num">${mfgQty_(Math.round(u.kg * 1000 * 10) / 10)} g</td>
+        <td class="num">${u.r.soldPerWeek ? mfgQty_(u.r.soldPerWeek) : '-'}</td></tr>`).join('')}</table>`
+      : `<p class="prep-meta">No recipe uses ${escapeHtml(name)}.${i && (i.alsoFor || []).length ? ' Also ' + escapeHtml(i.alsoFor.join('; ')) + '.' : ''}</p>`}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+      <button class="btn-secondary" id="ciu-back" style="flex:1;">← Back to ingredients</button>
+      ${can && i ? '<button class="btn-primary" id="ciu-edit" style="flex:1;">Edit ingredient</button>' : ''}
+    </div>`, true);
+  document.querySelectorAll('[data-ciu-recipe]').forEach(tr => tr.onclick = () => openCostRecipe_(tr.getAttribute('data-ciu-recipe')));
+  document.getElementById('ciu-back').onclick = () => openCostIngredients_(noPriceOnly);
+  const ed = document.getElementById('ciu-edit');
+  if (ed) ed.onclick = () => { openCostIngredients_(noPriceOnly); const b = [...document.querySelectorAll('[data-ci-edit]')].find(x => x.getAttribute('data-ci-edit') === i.name); if (b) b.click(); };
 }
 // 27 Nov 2026: production schedule per shift (server: blendidSchedule_ - Financials roster x units per person-hour).
 function mfgDayLabel_(iso) {
