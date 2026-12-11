@@ -1087,7 +1087,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.19';
+const SITE_VERSION = '2026-12-11.20';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1812,13 +1812,18 @@ function openCostEdit_(r, copy, forProduct) {
     <td class="num ce-rkg prep-meta"></td><td class="num ce-cost" style="font-weight:700;"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
   const priceRow = p => `<tr class="ce-price"><td><input class="ce-pl" list="ce-pl-list" value="${escapeHtml(p.priceList || '')}" style="width:100%;${inp}"></td><td><input class="ce-pr" type="number" min="0" step="any" value="${p.price === null || p.price === undefined ? '' : p.price}" style="width:90px;${inp}"></td><td class="num ce-incl prep-meta"></td><td class="num ce-gp"></td><td class="num ce-profit"></td><td><button class="btn-secondary ce-del" style="padding:4px 8px;">✕</button></td></tr>`;
   // 11 Dec 2026: one Sage product per recipe; the recipe is called by that product's name (offered: products with no recipe yet)
-  const freeProducts = (costData.sageProducts || []).filter(p => !p.recipeId || (!isNew && p.recipeId === r.id));
+  // 11 Dec 2026 (Shane: the Grind products were "not showing" - they were already on R089-R093): products on ANOTHER recipe are
+  // listed too, at the bottom, saying which recipe has them, instead of vanishing from the list.
+  const recName = id => { const x = costData.recipes.find(y => y.id === id); return x ? x.name : ''; };
+  const freeProducts = (costData.sageProducts || []).filter(p => !p.recipeId || (!isNew && p.recipeId === r.id))
+    .concat((costData.sageProducts || []).filter(p => p.recipeId && (isNew || p.recipeId !== r.id)));
   mfgModal_(isNew ? (copy ? 'Copy of ' + r.name : 'New recipe') : 'Edit ' + r.name, (isNew ? 'A new recipe gets its own number.' : r.id + ' · changes apply to every price list this recipe is on.') + ' The recipe is called by its Sage product\'s name.',
     `<datalist id="ce-ing-list">${costData.ingredients.map(i => `<option value="${escapeHtml(i.name)}">`).join('')}</datalist>
     <datalist id="ce-pl-list">${costData.priceLists.map(l => `<option value="${escapeHtml(l)}">`).join('')}</datalist>
-    <datalist id="ce-pd-list">${freeProducts.map(p => `<option value="${escapeHtml(p.product)}">${p.sold ? escapeHtml(mfgQty_(p.sold) + ' sold lately') : p.listOnly ? 'on Sage, not sold lately' : ''}</option>`).join('')}</datalist>
+    <datalist id="ce-pd-list">${freeProducts.map(p => `<option value="${escapeHtml(p.product)}">${p.recipeId && (isNew || p.recipeId !== r.id) ? escapeHtml('already on ' + p.recipeId) : p.sold ? escapeHtml(mfgQty_(p.sold) + ' sold lately') : p.listOnly ? 'on Sage, not sold lately' : ''}</option>`).join('')}</datalist>
     <div class="field"><label for="ce-product">Sage product this recipe makes${isNew ? '' : ' (empty = not a Sage product)'}</label>
       <input type="text" id="ce-product" list="ce-pd-list" autocomplete="off" value="${escapeHtml(ownProduct)}" placeholder="Start typing the product's name as in Sage…">
+      <div id="ce-pd-hint" class="prep-meta" style="margin-top:4px;color:#b45309;display:none;"></div>
       ${!isNew && !r.sage ? `<div class="prep-meta" style="margin-top:4px;">Now called "${escapeHtml(r.name)}" - not a Sage product. Pick its product and the recipe takes that name.</div>` : ''}</div>
     <input type="hidden" id="ce-name" value="${escapeHtml(isNew ? '' : r.name)}"><input type="hidden" id="ce-size" value="${escapeHtml(r.size || '')}">
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
@@ -1902,6 +1907,13 @@ function openCostEdit_(r, copy, forProduct) {
   recalc();
   document.getElementById('ce-add-line').onclick = () => { document.getElementById('ce-lines').insertAdjacentHTML('beforeend', lineRow({})); wire(); recalc(); };
   document.getElementById('ce-add-price').onclick = () => { document.getElementById('ce-prices').insertAdjacentHTML('beforeend', priceRow({})); wire(); recalc(); };
+  const pdHint = () => {
+    const v = document.getElementById('ce-product').value.replace(/\s+/g, ' ').trim().toLowerCase(), h = document.getElementById('ce-pd-hint');
+    const k = v && (costData.sageProducts || []).find(p => p.product.toLowerCase() === v && p.recipeId && (isNew || p.recipeId !== r.id));
+    h.style.display = k ? '' : 'none';
+    if (k) h.textContent = k.product + ' is already on recipe ' + k.recipeId + (recName(k.recipeId) && recName(k.recipeId) !== k.product ? ' (' + recName(k.recipeId) + ')' : '') + '. One recipe per Sage product: open ' + k.recipeId + ' and change it, or delete that recipe first, then pick it here.';
+  };
+  document.getElementById('ce-product').addEventListener('input', pdHint);
   document.getElementById('ce-save').onclick = () => {
     const lines = [...document.querySelectorAll('.ce-line')].map(tr => ({ ingredient: tr.querySelector('.ce-ing').value.trim(), kg: (Number(tr.querySelector('.ce-kg').value) || 0) / 1000, part: tr.querySelector('.ce-part').value })).filter(l => l.ingredient);
     const prices = [...document.querySelectorAll('.ce-price')].map(tr => ({ priceList: tr.querySelector('.ce-pl').value.trim(), price: tr.querySelector('.ce-pr').value.trim() })).filter(p => p.priceList);
