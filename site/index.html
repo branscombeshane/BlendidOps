@@ -927,7 +927,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.4';
+const SITE_VERSION = '2026-12-11.5';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2587,14 +2587,59 @@ function renderCountHistory_() {
         <span class="prep-meta">${c.products} product(s), ${c.changed} changed</span>
         <span style="margin-left:auto;">${c.over ? cntDiff_(c.over) + ' found ' : ''}${c.short ? cntDiff_(-c.short) + ' missing' : ''}${!c.over && !c.short ? '<span class="prep-meta">all matched</span>' : ''}</span></summary>
       <div style="padding:0 12px 10px;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th><th class="num">Difference</th></tr>
-        ${c.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td class="num">${mfgQty_(l.recorded)}</td><td class="num"><strong>${mfgQty_(l.counted)}</strong></td><td class="num">${cntDiff_(l.diff)}</td></tr>`).join('')}
-        <tr style="border-top:2px solid var(--ink,#111);"><td><strong>Total</strong></td><td class="num">${mfgQty_(c.recorded)}</td><td class="num"><strong>${mfgQty_(c.counted)}</strong></td><td class="num">${cntDiff_(c.net)}</td></tr></table></div>
+        ${c.lines.map(l => `<tr><td>${escapeHtml(l.product)}${l.editedAt ? `<br><span class="prep-meta">✎ first counted ${mfgQty_(l.firstCounted)} · changed by ${escapeHtml(l.editedBy)} ${escapeHtml(fmtTime(l.editedAt))}</span>` : ''}</td><td class="num">${mfgQty_(l.recorded)}</td>
+          <td class="num"><span class="cnt-show"><strong>${mfgQty_(l.counted)}</strong></span>${cntCanEdit_() ? (l.editable ? `<input type="number" min="0" step="any" class="cnt-edit hidden" data-cnt-product="${escapeHtml(l.product)}" data-was="${l.counted}" value="${l.counted}" style="width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;text-align:right;">`
+            : '<span class="cnt-edit hidden prep-meta"><br>counted again later</span>') : ''}</td><td class="num">${cntDiff_(l.diff)}</td></tr>`).join('')}
+        <tr style="border-top:2px solid var(--ink,#111);"><td><strong>Total</strong></td><td class="num">${mfgQty_(c.recorded)}</td><td class="num"><strong>${mfgQty_(c.counted)}</strong></td><td class="num">${cntDiff_(c.net)}</td></tr></table>
+        ${cntCanEdit_() && c.lines.some(l => l.editable) ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+          <button class="btn-secondary cnt-edit-btn" style="padding:6px 12px;">✎ Correct counts</button>
+          <button class="btn-primary cnt-edit hidden cnt-save-btn" style="padding:6px 12px;">Save corrections</button>
+          <button class="btn-secondary cnt-edit hidden cnt-cancel-btn" style="padding:6px 12px;">Cancel</button>
+          <span class="prep-meta cnt-edit hidden">Stock moves by the difference today; the first figure is kept.</span></div>` : ''}</div>
     </details>`).join('')}</div>`;
+  wireCountEdits_();
+}
+// 11 Dec 2026 (Shane): Admin and Production Managers can correct a stock-take (server blendidEditStockTake_)
+const cntCanEdit_ = () => userRole === 'Admin' || userRole === 'Production Manager';
+function wireCountEdits_() {
+  document.querySelectorAll('[data-cnt-i]').forEach(box => {
+    const c = cntHist.counts[Number(box.getAttribute('data-cnt-i'))];
+    const btn = box.querySelector('.cnt-edit-btn');
+    if (!btn) return;
+    const mode = on => {
+      box.querySelectorAll('.cnt-edit').forEach(x => x.classList.toggle('hidden', !on));
+      box.querySelectorAll('.cnt-show').forEach(x => { if (x.parentElement.querySelector('input.cnt-edit')) x.classList.toggle('hidden', on); });
+      btn.classList.toggle('hidden', on);
+    };
+    btn.onclick = () => mode(true);
+    box.querySelector('.cnt-cancel-btn').onclick = () => { box.querySelectorAll('input.cnt-edit').forEach(i => i.value = i.getAttribute('data-was')); mode(false); };
+    box.querySelector('.cnt-save-btn').onclick = () => {
+      const lines = [], bad = [];
+      box.querySelectorAll('input.cnt-edit').forEach(i => {
+        const v = i.value.trim(), n = Number(v);
+        if (v === '' || !(n >= 0)) { bad.push(i.getAttribute('data-cnt-product')); return; }
+        if (n !== Number(i.getAttribute('data-was'))) lines.push({ product: i.getAttribute('data-cnt-product'), counted: n, was: Number(i.getAttribute('data-was')) });
+      });
+      if (bad.length) { alert('Type a count (0 or more) for: ' + bad.join(', ')); return; }
+      if (!lines.length) { mode(false); return; }
+      if (!confirm('Correct this stock-take?\n\n' + lines.map(l => l.product + ': ' + mfgQty_(l.was) + ' → ' + mfgQty_(l.counted)).join('\n') + '\n\nStock changes by the difference now.')) return;
+      apiPost('blendidEditStockTake', { at: c.at, location: c.location, lines: lines.map(l => ({ product: l.product, counted: l.counted })) }, { loadingLabel: 'Saving corrections…' })
+        .then(() => apiGet('getBlendidStockTakes', { from: cntHist.from, to: cntHist.to, location: cntHist.location }, { loadingLabel: 'Loading stock-takes…' }))
+        .then(d => {
+          const at = c.at; cntHist = d; renderCountHistory_();
+          const i = cntHist.counts.findIndex(x => x.at === at && x.location === c.location);
+          if (i >= 0) document.querySelector(`[data-cnt-i="${i}"]`).open = true;
+          loadMfg_(false);
+        })
+        .catch(err => alert(err.message));
+    };
+  });
 }
 function countHistCsv_() {
-  const head = ['Counted at', 'Counted by', 'Where', 'Product', 'On record', 'Counted', 'Difference'];
+  const head = ['Counted at', 'Counted by', 'Where', 'Product', 'On record', 'Counted', 'Difference', 'First counted', 'Changed by', 'Changed at'];
   const rows = [];
-  cntHist.counts.forEach(c => c.lines.forEach(l => rows.push([fmtTime(c.at), c.by, c.location, l.product, l.recorded, l.counted, l.diff])));
+  cntHist.counts.forEach(c => c.lines.forEach(l => rows.push([fmtTime(c.at), c.by, c.location, l.product, l.recorded, l.counted, l.diff,
+    l.editedAt ? l.firstCounted : '', l.editedBy || '', l.editedAt ? fmtTime(l.editedAt) : ''])));
   const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
