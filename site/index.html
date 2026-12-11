@@ -924,7 +924,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.2';
+const SITE_VERSION = '2026-12-11.3';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1102,19 +1102,20 @@ function signOut(message) {
 function openAdmin_() {
   apiGet('getBlendidAdmin', {}, { loadingLabel: 'Loading logins…' }).then(renderAdmin_).catch(err => alert(err.message));
 }
+let admOpen_ = {};
 function renderAdmin_(d) {
   const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;';
   const roleSel = (cls, v) => `<select class="${cls}" style="${inp}">${d.roles.map(r => `<option ${r === v ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}</select>`;
   // 11 Dec 2026 (Shane): sub-headings, and which e-mails get each alert
-  const sec = (id, title, sub) => `<div id="${id}" style="margin:22px 0 8px;padding-top:10px;border-top:2px solid var(--line);">
-      <div style="font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:13px;">${title}</div>${sub ? `<div class="prep-meta" style="margin-top:2px;">${sub}</div>` : ''}</div>`;
+  const sec = (id, title, count, sub, body) => `<div id="${id}" style="margin-top:12px;border:2px solid var(--line);border-radius:10px;">
+      <button type="button" data-adm-toggle="${id}" style="display:flex;width:100%;align-items:center;gap:10px;padding:12px 14px;background:none;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit;">
+        <span style="flex:1;font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:13px;">${title}</span>
+        <span class="prep-meta">${count}</span><span class="adm-caret" style="font-size:15px;width:14px;">${admOpen_[id] ? '▾' : '▸'}</span></button>
+      <div class="adm-body" style="padding:0 14px 12px;${admOpen_[id] ? '' : 'display:none;'}">${sub ? `<div class="prep-meta" style="margin-bottom:8px;">${sub}</div>` : ''}${body}</div></div>`;
   const sub = t => `<div style="font-weight:700;font-size:14px;margin:14px 0 6px;">${t}</div>`;
   const alerts = d.alerts || [];
-  mfgModal_('Admin', 'Blendid logins, shifts and e-mail alerts.',
-    `<div style="display:flex;gap:8px;flex-wrap:wrap;">
-      ${[['adm-sec-logins', '👤 Logins'], ['adm-sec-shifts', '🕒 Shifts'], ['adm-sec-mail', '✉ E-mail alerts']].map(x => `<button class="btn-secondary" data-adm-jump="${x[0]}" style="padding:5px 12px;font-size:13px;">${x[1]}</button>`).join('')}
-    </div>
-    ${sec('adm-sec-logins', 'Logins', 'Only Blendid. Nobody can see a password: a new login (or a reset) gets a temporary one, and the person chooses their own at their next sign-in.')}
+  mfgModal_('Admin', 'Blendid logins, shifts and e-mail alerts. Tap a heading to open it.',
+    `${sec('adm-sec-logins', '👤 Logins', d.users.filter(u => u.active).length + ' active', 'Only Blendid. Nobody can see a password: a new login (or a reset) gets a temporary one, and the person chooses their own at their next sign-in.', `
     <table class="prep-table"><tr><th>Name</th><th>Role</th><th>On</th><th></th></tr>
     ${d.users.map(u => `<tr data-adm-user="${escapeHtml(u.name)}"><td><input class="adm-name" value="${escapeHtml(u.name)}" style="width:100%;${inp}">${u.mustChange ? '<br><span class="prep-meta">has a temporary password</span>' : ''}</td>
       <td>${roleSel('adm-role', u.role)}</td><td><input type="checkbox" class="adm-active" ${u.active ? 'checked' : ''}></td>
@@ -1128,27 +1129,35 @@ function renderAdmin_(d) {
       <label class="prep-meta">Temporary password (6+)<br><input id="adm-new-pw" style="${inp}"></label>
       <button class="btn-primary" id="adm-add">Add</button>
     </div>
-    ${sec('adm-sec-shifts', 'Shifts', 'Picked after signing in (Cape Town logins and managers skip this).')}
+    `)}
+    ${sec('adm-sec-shifts', '🕒 Shifts', d.shifts.filter(x => x.active).length + ' in use', 'Picked after signing in (Cape Town logins and managers skip this).', `
     <table class="prep-table">${d.shifts.map(s => `<tr><td>${escapeHtml(s.name)}</td><td><label class="prep-meta"><input type="checkbox" data-adm-shift="${escapeHtml(s.name)}" ${s.active ? 'checked' : ''}> in use</label></td></tr>`).join('')}</table>
     <div style="display:flex;gap:8px;margin-top:6px;"><input id="adm-new-shift" placeholder="New shift, e.g. Blendid Saturday" style="flex:1;${inp}"><button class="btn-secondary" id="adm-add-shift">Add shift</button></div>
-    ${sec('adm-sec-mail', 'E-mail alerts', 'Every e-mail the app sends by itself, and who gets it.')}
+    `)}
+    ${sec('adm-sec-mail', '✉ E-mail alerts', alerts.length + ' alert' + (alerts.length === 1 ? '' : 's'), 'Every e-mail the app sends by itself, and who gets it.', `
     ${sub('Who gets which alert')}
-    ${!alerts.length ? '<p class="prep-meta">No alerts set up.</p>' : alerts.map(a => `<div data-adm-alert="${escapeHtml(a.key)}" style="border:2px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+    ${!alerts.length ? '<p class="prep-meta">No alerts set up.</p>' : alerts.map(a => `<div data-adm-alert="${escapeHtml(a.key)}" data-adm-optional="${a.optional ? 1 : ''}" style="border:2px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
       <div style="font-weight:800;">${escapeHtml(a.name)}</div>
       <div class="prep-meta" style="margin:2px 0 8px;">${escapeHtml(a.what)}</div>
       <label class="prep-meta">Sent to (one address per line)<br>
-        <textarea class="adm-alert-to" rows="${Math.max(2, a.to.length + 1)}" style="width:100%;box-sizing:border-box;${inp}font-family:inherit;font-size:14px;">${escapeHtml(a.to.join('\n'))}</textarea></label>
+        <textarea class="adm-alert-to" rows="${Math.max(2, a.to.length + 1)}" placeholder="${a.optional ? 'Nobody yet - add addresses to switch this e-mail on' : ''}" style="width:100%;box-sizing:border-box;${inp}font-family:inherit;font-size:14px;">${escapeHtml(a.to.join('\n'))}</textarea></label>
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
         <button class="btn-secondary adm-alert-save" style="padding:4px 12px;font-size:13px;">Save</button>
         <span class="prep-meta">${a.lastAt ? 'Last sent ' + escapeHtml(fmtTime(a.lastAt)) + (a.lastTo ? ' to ' + escapeHtml(a.lastTo) : '') : 'Not sent yet.'}</span>
       </div></div>`).join('')}
     ${sub('Sending')}
     <p class="prep-meta" style="margin:0 0 6px;">From <strong>Alert - Blendid &lt;alerts@blendid.co.za&gt;</strong>.${d.mail ? ` Last e-mail ${escapeHtml(fmtTime(d.mail.at))} to ${escapeHtml(d.mail.to || '')}: ${d.mail.ok ? '<span style="color:var(--green);font-weight:700;">sent ✓</span>' : '<span style="color:var(--crit);font-weight:700;">not sent - ' + escapeHtml(d.mail.error || '') + '</span>'}` : ' Nothing sent yet.'}</p>
-    <div style="display:flex;gap:8px;"><input id="adm-mail-to" type="email" placeholder="Your e-mail address" style="flex:1;${inp}"><button class="btn-secondary" id="adm-mail-test">Send a test e-mail</button></div>`, true);
-  document.querySelectorAll('[data-adm-jump]').forEach(b => b.onclick = () => document.getElementById(b.getAttribute('data-adm-jump')).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    <div style="display:flex;gap:8px;"><input id="adm-mail-to" type="email" placeholder="Your e-mail address" style="flex:1;${inp}"><button class="btn-secondary" id="adm-mail-test">Send a test e-mail</button></div>    `)}`, true);
+  // 11 Dec 2026 (Shane): sections closed until their heading is tapped; open ones stay open after a save
+  document.querySelectorAll('[data-adm-toggle]').forEach(b => b.onclick = () => {
+    const id = b.getAttribute('data-adm-toggle'), body = document.querySelector('#' + id + ' .adm-body');
+    admOpen_[id] = !admOpen_[id];
+    body.style.display = admOpen_[id] ? '' : 'none';
+    b.querySelector('.adm-caret').textContent = admOpen_[id] ? '▾' : '▸';
+  });
   document.querySelectorAll('[data-adm-alert]').forEach(box => box.querySelector('.adm-alert-save').onclick = () => {
     const to = box.querySelector('.adm-alert-to').value.split(/[\s,;]+/).filter(Boolean);
-    if (!to.length) { alert('Add at least one e-mail address.'); return; }
+    if (!to.length && !box.getAttribute('data-adm-optional')) { alert('Add at least one e-mail address.'); return; }
     apiPost('blendidSaveAlertTo', { key: box.getAttribute('data-adm-alert'), to: to.join(', ') }, { loadingLabel: 'Saving…' })
       .then(() => apiGet('getBlendidAdmin', {}, { loadingLabel: 'Loading…' })).then(d2 => { renderAdmin_(d2); document.getElementById('adm-sec-mail').scrollIntoView({ block: 'start' }); })
       .catch(err => alert(err.message));
