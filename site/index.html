@@ -814,6 +814,10 @@
   .modal-x{position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;
     font-size:16px;line-height:1;color:#000;display:flex;align-items:center;justify-content:center;z-index:2;}
   .modal-x:hover{border-color:#000;}
+/* 11 Dec 2026: stock-take notes */
+.count-note-btn{background:none;border:0;padding:2px 0;margin-top:2px;color:var(--muted,#6b6b6b);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer;}
+.count-note input{width:100%;min-width:160px;margin-top:4px;padding:6px;border:2px solid var(--line);border-radius:8px;font:inherit;font-size:13px;}
+.cnt-note{font-size:12.5px;color:#7a5a12;background:#fff4d6;border-radius:6px;padding:2px 6px;display:inline-block;margin-top:2px;}
 </style>
 </head>
 <body class="biz-blendid" data-print-target="slip">
@@ -1053,7 +1057,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.11';
+const SITE_VERSION = '2026-12-11.12';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1987,29 +1991,33 @@ function openMfgStockTake_() {
     `<div style="background:#fff4d6;border:2px solid #e0b84a;border-radius:8px;padding:10px 12px;margin-bottom:10px;font-weight:700;">⚠ Before counting, mark ✓ Complete every order that has left the freezer (orders come off stock only when completed). An order taken out but not completed yet would come off again later - the stock would end up too low.</div>
     <input type="text" id="mfg-count-filter" placeholder="Find a product…" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;margin-bottom:8px;">
     <div style="max-height:55vh;overflow:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th></tr>
-    ${list.map(p => `<tr data-count-row="${escapeHtml(p.product.toLowerCase())}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td><td class="num">${mfgQty_(p.inStock)}</td>
+    ${list.map(p => `<tr data-count-row="${escapeHtml(p.product.toLowerCase())}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}${countNoteHtml_()}</td><td class="num">${mfgQty_(p.inStock)}</td>
       <td class="num"><input type="number" min="0" step="any" inputmode="decimal" data-count-product="${escapeHtml(p.product)}" data-count-record="${p.inStock}" style="width:100px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr>`).join('')}
     </table></div>
+    ${countAllNoteHtml_()}
     <button class="btn-primary" id="mfg-count-save" style="margin-top:12px;width:100%;">Save count</button>`);
+  wireCountNotes_();
   document.getElementById('mfg-count-filter').oninput = (e) => {
     const q = e.target.value.trim().toLowerCase();
     document.querySelectorAll('[data-count-row]').forEach(r => r.style.display = !q || r.getAttribute('data-count-row').includes(q) ? '' : 'none');
   };
   document.getElementById('mfg-count-save').onclick = () => {
-    const counts = [], diffs = [];
+    const counts = [], diffs = [], noCount = [];
     document.querySelectorAll('[data-count-product]').forEach(inp => {
-      const v = inp.value.trim();
-      if (v === '') return;
+      const v = inp.value.trim(), note = countNoteOf_(inp);
+      if (v === '') { if (note) noCount.push(inp.getAttribute('data-count-product')); return; }
       const n = Number(v);
       if (!(n >= 0)) return;
-      counts.push({ product: inp.getAttribute('data-count-product'), counted: n });
+      counts.push(note ? { product: inp.getAttribute('data-count-product'), counted: n, note: note } : { product: inp.getAttribute('data-count-product'), counted: n });
       const d = n - Number(inp.getAttribute('data-count-record'));
       if (d) diffs.push(inp.getAttribute('data-count-product') + ': ' + (d > 0 ? '+' : '') + mfgQty_(d));
     });
+    if (noCount.length) { alert('You wrote a note but no count for: ' + noCount.join(', ') + '\n\nType the count too (0 if none left), or clear the note.'); return; }
     if (!counts.length) { alert('Nothing counted yet.'); return; }
-    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to the stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + '\n\nSave?')) return;
+    const allNote = document.getElementById('count-all-note').value.trim();
+    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to the stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + countNotesSum_(counts, allNote) + '\n\nSave?')) return;
     const btn = document.getElementById('mfg-count-save'); btn.disabled = true;
-    apiPost('blendidStockTake', { counts: counts }, { loadingLabel: 'Saving the count…' })
+    apiPost('blendidStockTake', { counts: counts, note: allNote }, { loadingLabel: 'Saving the count…' })
       .then(r => { mfgCloseModal_(); alert('Stock-take saved: ' + r.counted + ' product(s), ' + r.changed.length + ' changed.'); loadMfg_(true); })
       .catch(err => { alert(err.message); btn.disabled = false; });
   };
@@ -2435,7 +2443,7 @@ function renderStock_() {
 function openStockProduct_(key) {
   const p = stkData.products.find(x => x.key === key);
   if (!p) return;
-  mfgModal_(p.product, `On hand ${mfgQty_(p.onHand)}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by + ' (' + mfgQty_(p.lastCount.counted) + ')' : ''}${stkData.withMoney && p.unitCost !== null ? ' · cost ' + costR_(p.unitCost) + ' each (' + p.costHow + ')' : ''}`,
+  mfgModal_(p.product, `On hand ${mfgQty_(p.onHand)}${p.lastCount ? ' · last counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by + ' (' + mfgQty_(p.lastCount.counted) + (p.lastCount.note ? ': ' + p.lastCount.note : '') + ')' : ''}${stkData.withMoney && p.unitCost !== null ? ' · cost ' + costR_(p.unitCost) + ' each (' + p.costHow + ')' : ''}`,
     `<table class="prep-table"><tr><th>Batch</th><th class="num">Left</th><th>Best before</th><th>Made</th></tr>
     ${p.batches.map(b => `<tr data-stk-batch="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td>${escapeHtml(b.batchNo)}</td><td class="num"><strong>${mfgQty_(b.left)}</strong></td>
       <td style="${b.daysLeft !== null && b.daysLeft <= 30 ? 'color:var(--crit);font-weight:800;' : ''}">${escapeHtml(mfgDate_(b.bestBefore))}${b.daysLeft !== null ? ` (${b.daysLeft} d)` : ''}</td><td class="prep-meta">${b.madeAt ? fmtTime(b.madeAt) : ''}${b.madeBy ? ' · ' + escapeHtml(b.madeBy) : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="prep-meta">No batch with stock left.</td></tr>'}</table>
@@ -2671,6 +2679,24 @@ function cptHistCsv_() {
 // 11 Dec 2026 (Shane: stock-take history with CSV): every stock-take between two dates, Jhb / Cape Town / both; tap one for
 // each product's on record -> counted -> difference (server getBlendidStockTakes, StockView.gs).
 let cntHist = null;
+// 11 Dec 2026 (Shane): notes on a stock-take (damaged stock etc): one per product (+ note) and one for the whole count.
+function countNoteHtml_() {
+  return `<div><button type="button" class="count-note-btn" data-note-toggle>+ note</button><div class="count-note hidden"><input type="text" maxlength="500" data-count-note placeholder="e.g. 2 boxes damaged, binned"></div></div>`;
+}
+function countAllNoteHtml_() {
+  return `<div class="field" style="margin:12px 0 0;"><label for="count-all-note">Notes for this count (optional: damaged, thawed, binned…)</label><textarea id="count-all-note" maxlength="500" rows="2" style="width:100%;padding:8px;border:2px solid var(--line);border-radius:8px;font:inherit;"></textarea></div>`;
+}
+function wireCountNotes_() {
+  document.querySelectorAll('[data-note-toggle]').forEach(b => b.onclick = () => {
+    const box = b.nextElementSibling;
+    box.classList.remove('hidden'); b.classList.add('hidden'); box.querySelector('input').focus();
+  });
+}
+function countNoteOf_(inp) { const n = inp.closest('tr').querySelector('[data-count-note]'); return n ? n.value.trim() : ''; }
+function countNotesSum_(counts, allNote) {
+  const lines = counts.filter(c => c.note).map(c => c.product + ': ' + c.note);
+  return (lines.length ? '\n\nNotes:\n' + lines.join('\n') : '') + (allNote ? '\n\nNote for the count: ' + allNote : '');
+}
 function openCountHistory_(loc) {
   const today = new Date().toLocaleDateString('en-CA');
   const from = (cntHist && cntHist.from) || new Date(Date.now() - 89 * 86400000).toLocaleDateString('en-CA');
@@ -2712,10 +2738,10 @@ function renderCountHistory_() {
     <div style="max-height:55vh;overflow:auto;">${d.counts.map((c, i) => `<details data-cnt-i="${i}" style="border:2px solid var(--line);border-radius:10px;margin-bottom:8px;">
       <summary style="cursor:pointer;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;">
         <strong>${escapeHtml(fmtTime(c.at))}</strong><span>${escapeHtml(c.by || '?')}</span>${both || c.location === 'Cape Town' ? `<span class="prep-meta">${escapeHtml(c.location)}</span>` : ''}
-        <span class="prep-meta">${c.products} product(s), ${c.changed} changed</span>
-        <span style="margin-left:auto;">${c.over ? cntDiff_(c.over) + ' found ' : ''}${c.short ? cntDiff_(-c.short) + ' missing' : ''}${!c.over && !c.short ? '<span class="prep-meta">all matched</span>' : ''}</span></summary>
+        <span class="prep-meta">${c.products} product(s), ${c.changed} changed${c.lines.some(l => l.note) ? ' · 📝 ' + c.lines.filter(l => l.note).length + ' note(s)' : ''}</span>
+        <span style="margin-left:auto;">${c.over ? cntDiff_(c.over) + ' found ' : ''}${c.short ? cntDiff_(-c.short) + ' missing' : ''}${!c.over && !c.short ? '<span class="prep-meta">all matched</span>' : ''}</span>${c.note ? `<span class="cnt-note" style="flex-basis:100%;">📝 ${escapeHtml(c.note)}</span>` : ''}</summary>
       <div style="padding:0 12px 10px;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th><th class="num">Difference</th></tr>
-        ${c.lines.map(l => `<tr><td>${escapeHtml(l.product)}${l.editedAt ? `<br><span class="prep-meta">✎ first counted ${mfgQty_(l.firstCounted)} · changed by ${escapeHtml(l.editedBy)} ${escapeHtml(fmtTime(l.editedAt))}</span>` : ''}</td><td class="num">${mfgQty_(l.recorded)}</td>
+        ${c.lines.map(l => `<tr><td>${escapeHtml(l.product)}${l.note ? `<br><span class="cnt-note">📝 ${escapeHtml(l.note)}</span>` : ''}${l.editedAt ? `<br><span class="prep-meta">✎ first counted ${mfgQty_(l.firstCounted)} · changed by ${escapeHtml(l.editedBy)} ${escapeHtml(fmtTime(l.editedAt))}</span>` : ''}</td><td class="num">${mfgQty_(l.recorded)}</td>
           <td class="num"><span class="cnt-show"><strong>${mfgQty_(l.counted)}</strong></span>${cntCanEdit_() ? (l.editable ? `<input type="number" min="0" step="any" class="cnt-edit hidden" data-cnt-product="${escapeHtml(l.product)}" data-was="${l.counted}" value="${l.counted}" style="width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;text-align:right;">`
             : '<span class="cnt-edit hidden prep-meta"><br>counted again later</span>') : ''}</td><td class="num">${cntDiff_(l.diff)}</td></tr>`).join('')}
         <tr style="border-top:2px solid var(--ink,#111);"><td><strong>Total</strong></td><td class="num">${mfgQty_(c.recorded)}</td><td class="num"><strong>${mfgQty_(c.counted)}</strong></td><td class="num">${cntDiff_(c.net)}</td></tr></table>
@@ -2764,10 +2790,10 @@ function wireCountEdits_() {
   });
 }
 function countHistCsv_() {
-  const head = ['Counted at', 'Counted by', 'Where', 'Product', 'On record', 'Counted', 'Difference', 'First counted', 'Changed by', 'Changed at'];
+  const head = ['Counted at', 'Counted by', 'Where', 'Product', 'On record', 'Counted', 'Difference', 'First counted', 'Changed by', 'Changed at', 'Note', 'Note for the count'];
   const rows = [];
   cntHist.counts.forEach(c => c.lines.forEach(l => rows.push([fmtTime(c.at), c.by, c.location, l.product, l.recorded, l.counted, l.diff,
-    l.editedAt ? l.firstCounted : '', l.editedBy || '', l.editedAt ? fmtTime(l.editedAt) : ''])));
+    l.editedAt ? l.firstCounted : '', l.editedBy || '', l.editedAt ? fmtTime(l.editedAt) : '', l.note || '', c.note || ''])));
   const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
@@ -2778,7 +2804,7 @@ function countHistCsv_() {
 function openCptProduct_(key) {
   const p = cptData.products.find(x => x.key === key);
   if (!p) return;
-  mfgModal_(p.product + ' - Cape Town', `On hand ${mfgQty_(p.onHand)} · on the way ${mfgQty_(p.inTransit)} · orders waiting ${mfgQty_(p.waiting)} · ${p.dailyRate ? mfgQty_(p.dailyRate) + ' a day' : 'no sales yet'}${p.lastCount ? ' · counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by : ''}`,
+  mfgModal_(p.product + ' - Cape Town', `On hand ${mfgQty_(p.onHand)} · on the way ${mfgQty_(p.inTransit)} · orders waiting ${mfgQty_(p.waiting)} · ${p.dailyRate ? mfgQty_(p.dailyRate) + ' a day' : 'no sales yet'}${p.lastCount ? ' · counted ' + fmtTime(p.lastCount.at) + ' by ' + p.lastCount.by + (p.lastCount.note ? ' (' + p.lastCount.note + ')' : '') : ''}`,
     `<div class="impact-verdict same">Keep <strong>${p.minStock}</strong> = ${mfgQty_(p.dailyRate)} a day × ${cptData.coverDays} days. Send <strong>${p.suggest}</strong> = orders waiting ${mfgQty_(p.waiting)} + keep ${p.minStock} − on hand ${mfgQty_(p.onHand)} − on the way ${mfgQty_(p.inTransit)}.</div>
     <h3 style="margin:8px 0 4px;font-size:15px;">Batches in Cape Town</h3>
     ${p.batches.length ? `<table class="prep-table"><tr><th>Batch</th><th class="num">Left</th><th>Best before</th></tr>${p.batches.map(b => `<tr data-cpt-batch="${escapeHtml(b.batchNo)}" style="cursor:pointer;"><td>${escapeHtml(b.batchNo)}</td><td class="num">${mfgQty_(b.left)}</td><td>${escapeHtml(mfgDate_(b.bestBefore))}</td></tr>`).join('')}</table>` : '<p class="prep-meta">None.</p>'}
@@ -2910,10 +2936,12 @@ function openCptCount_() {
     <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;"><input type="text" id="cpt-count-find" placeholder="Find a product…" style="flex:1;padding:8px;border:2px solid var(--line);border-radius:8px;">
       <label class="prep-meta" style="white-space:nowrap;"><input type="checkbox" id="cpt-count-all"> Show all products</label></div>
     <div style="max-height:55vh;overflow:auto;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th></tr>
-    ${list.map(p => `<tr data-ccount-row="${escapeHtml(p.product.toLowerCase())}" data-cpt="${p.cptProduct === false ? 0 : 1}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td><td class="num">${mfgQty_(p.onHand)}</td>
+    ${list.map(p => `<tr data-ccount-row="${escapeHtml(p.product.toLowerCase())}" data-cpt="${p.cptProduct === false ? 0 : 1}"><td>${escapeHtml(p.product)}${p.lastCount ? `<br><span class="prep-meta">last counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}${countNoteHtml_()}</td><td class="num">${mfgQty_(p.onHand)}</td>
       <td class="num"><input type="number" min="0" step="any" inputmode="decimal" data-ccount-product="${escapeHtml(p.product)}" data-ccount-record="${p.onHand}" style="width:100px;padding:6px;border:2px solid var(--line);border-radius:8px;"></td></tr>`).join('')}
     </table></div>
+    ${countAllNoteHtml_()}
     <button class="btn-primary" id="cpt-count-save" style="margin-top:12px;width:100%;">Save count</button>`);
+  wireCountNotes_();
   const countFilter = () => {
     const q = document.getElementById('cpt-count-find').value.trim().toLowerCase(), all = document.getElementById('cpt-count-all').checked;
     document.querySelectorAll('[data-ccount-row]').forEach(r => r.style.display = (q ? r.getAttribute('data-ccount-row').includes(q) : (all || r.getAttribute('data-cpt') === '1')) ? '' : 'none');
@@ -2922,18 +2950,21 @@ function openCptCount_() {
   document.getElementById('cpt-count-all').onchange = countFilter;
   countFilter();
   document.getElementById('cpt-count-save').onclick = () => {
-    const counts = [], diffs = [];
+    const counts = [], diffs = [], noCount = [];
     document.querySelectorAll('[data-ccount-product]').forEach(inp => {
-      const v = inp.value.trim();
+      const v = inp.value.trim(), note = countNoteOf_(inp);
+      if (v === '' && note) noCount.push(inp.getAttribute('data-ccount-product'));
       if (v === '' || !(Number(v) >= 0)) return;
-      counts.push({ product: inp.getAttribute('data-ccount-product'), counted: Number(v) });
+      counts.push(note ? { product: inp.getAttribute('data-ccount-product'), counted: Number(v), note: note } : { product: inp.getAttribute('data-ccount-product'), counted: Number(v) });
       const df = Number(v) - Number(inp.getAttribute('data-ccount-record'));
       if (df) diffs.push(inp.getAttribute('data-ccount-product') + ': ' + (df > 0 ? '+' : '') + mfgQty_(df));
     });
+    if (noCount.length) { alert('You wrote a note but no count for: ' + noCount.join(', ') + '\n\nType the count too (0 if none left), or clear the note.'); return; }
     if (!counts.length) { alert('Nothing counted yet.'); return; }
-    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to Cape Town\'s stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + '\n\nSave?')) return;
+    const allNote = document.getElementById('count-all-note').value.trim();
+    if (!confirm(counts.length + ' product(s) counted. ' + (diffs.length ? 'Changes to Cape Town\'s stock:\n' + diffs.join('\n') : 'Everything matches what was on record.') + countNotesSum_(counts, allNote) + '\n\nSave?')) return;
     const btn = document.getElementById('cpt-count-save'); btn.disabled = true;
-    apiPost('blendidStockTake', { location: 'Cape Town', counts: counts }, { loadingLabel: 'Saving the count…' })
+    apiPost('blendidStockTake', { location: 'Cape Town', counts: counts, note: allNote }, { loadingLabel: 'Saving the count…' })
       .then(r => { mfgCloseModal_(); alert('Cape Town stock-take saved: ' + r.counted + ' product(s), ' + r.changed.length + ' changed.'); loadCpt_(true); })
       .catch(err => { alert(err.message); btn.disabled = false; });
   };
