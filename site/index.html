@@ -927,7 +927,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.5';
+const SITE_VERSION = '2026-12-11.6';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2674,9 +2674,16 @@ function openCptTransfer_(id) {
       ${t.status === 'In transit' ? '<button class="btn-primary" id="cpt-t-receive" style="flex:1;">📦 Count it in</button>' : ''}
       <button class="btn-secondary" id="cpt-t-print" style="flex:1;">🖨 Print delivery note</button>
       ${t.status === 'In transit' && mgr ? '<button class="btn-secondary" id="cpt-t-cancel" style="flex:1;color:var(--crit);">Cancel transfer</button>' : ''}
+      ${rec && mgr ? '<button class="btn-secondary" id="cpt-t-undo" style="flex:1;">↩ Undo receipt</button>' : ''}
     </div>`, true);
   const rv = document.getElementById('cpt-t-receive'); if (rv) rv.onclick = () => openCptReceive_(t.id);
   document.getElementById('cpt-t-print').onclick = () => printCptTransfer_(t);
+  // 11 Dec 2026 (Shane received CT0001 to test before the truck arrived): back to In transit, Cape Town counts it in again
+  const ud = document.getElementById('cpt-t-undo');
+  if (ud) ud.onclick = () => {
+    if (!confirm('Undo the receipt of ' + t.id + '? It goes back to "In transit" and its stock leaves Cape Town until it is counted in again. Jhb is not changed.')) return;
+    apiPost('blendidUndoReceive', { id: t.id }, { loadingLabel: 'Undoing…' }).then(() => { mfgCloseModal_(); loadCpt_(true); }).catch(err => alert(err.message));
+  };
   const cn = document.getElementById('cpt-t-cancel');
   if (cn) cn.onclick = () => {
     if (!confirm('Cancel ' + t.id + '? Use this only if it was entered by mistake - its stock goes back to Jhb.')) return;
