@@ -746,6 +746,7 @@
     <div class="section-heading">Stock on hand
       <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
         <input type="search" id="stk-search" placeholder="Find a product, batch or fruit…" style="padding:8px;border:2px solid var(--line);border-radius:8px;font-size:14px;text-transform:none;letter-spacing:normal;">
+        <button class="btn-secondary" id="stk-counts-btn" style="text-transform:none;letter-spacing:normal;">📜 Stock-take history</button>
         <button class="btn-secondary" id="stk-print-btn" style="text-transform:none;letter-spacing:normal;">🖨 Print</button>
         <button class="btn-secondary" id="stk-csv-btn" style="text-transform:none;letter-spacing:normal;">⬇ CSV</button>
         <button class="btn-secondary" id="stk-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
@@ -804,6 +805,7 @@
       <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-primary hidden" id="cpt-send-btn" style="text-transform:none;letter-spacing:normal;">🚚 Send to Cape Town</button>
         <button class="btn-secondary" id="cpt-count-btn" style="text-transform:none;letter-spacing:normal;">📋 Cape Town stock-take</button>
+        <button class="btn-secondary" id="cpt-counts-btn" style="text-transform:none;letter-spacing:normal;">📜 Stock-take history</button>
         <button class="btn-secondary" id="cpt-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
       </span>
     </div>
@@ -844,6 +846,7 @@
     <span style="margin-left:auto;display:flex;gap:8px;">
       <button class="btn-primary" id="mfg-log-btn" style="text-transform:none;letter-spacing:normal;">+ Log a batch</button>
       <button class="btn-secondary" id="mfg-count-btn" style="text-transform:none;letter-spacing:normal;">📋 Stock-take</button>
+      <button class="btn-secondary" id="mfg-counts-btn" style="text-transform:none;letter-spacing:normal;">📜 Stock-take history</button>
       <button class="btn-secondary" id="mfg-refresh-btn" style="text-transform:none;letter-spacing:normal;">↻ Refresh</button>
     </span>
   </div>
@@ -924,7 +927,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.3';
+const SITE_VERSION = '2026-12-11.4';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2537,6 +2540,68 @@ function cptHistCsv_() {
   a.download = 'Blendid loads to Cape Town ' + cptHist.from + ' to ' + cptHist.to + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
 }
+// 11 Dec 2026 (Shane: stock-take history with CSV): every stock-take between two dates, Jhb / Cape Town / both; tap one for
+// each product's on record -> counted -> difference (server getBlendidStockTakes, StockView.gs).
+let cntHist = null;
+function openCountHistory_(loc) {
+  const today = new Date().toLocaleDateString('en-CA');
+  const from = (cntHist && cntHist.from) || new Date(Date.now() - 89 * 86400000).toLocaleDateString('en-CA');
+  const to = (cntHist && cntHist.to) || today;
+  const cpt = isCptLogin_();
+  let where = cpt ? 'Cape Town' : loc || 'Jhb';
+  const inp = 'padding:8px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Stock-take history', 'Every stock-take between the two dates (by the day it was counted). Tap a stock-take for each product: on record → counted → difference.',
+    `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+      ${cpt ? '' : `<div style="display:flex;gap:6px;">${['Jhb', 'Cape Town', 'all'].map(x => `<button class="${x === where ? 'btn-primary' : 'btn-secondary'}" data-cnt-loc="${x}" style="padding:8px 12px;">${x === 'all' ? 'Both' : x}</button>`).join('')}</div>`}
+      <div class="field" style="margin:0;"><label>Counted from</label><input type="date" id="cnt-h-from" value="${escapeHtml(from)}" max="${escapeHtml(today)}" style="${inp}"></div>
+      <div class="field" style="margin:0;"><label>to</label><input type="date" id="cnt-h-to" value="${escapeHtml(to)}" max="${escapeHtml(today)}" style="${inp}"></div>
+      <button class="btn-primary" id="cnt-h-go" style="padding:8px 14px;">Show</button>
+      <button class="btn-secondary" id="cnt-h-csv" style="padding:8px 14px;margin-left:auto;">⬇ CSV</button>
+    </div>
+    <div id="cnt-h-body"><p class="prep-meta">Loading…</p></div>`, true);
+  const go = () => {
+    document.getElementById('cnt-h-body').innerHTML = '<p class="prep-meta">Loading…</p>';
+    apiGet('getBlendidStockTakes', { from: document.getElementById('cnt-h-from').value, to: document.getElementById('cnt-h-to').value, location: where }, { loadingLabel: 'Loading stock-takes…' })
+      .then(d => { cntHist = d; renderCountHistory_(); })
+      .catch(err => { document.getElementById('cnt-h-body').innerHTML = '<p style="color:var(--crit);">' + escapeHtml(err.message) + '</p>'; });
+  };
+  document.querySelectorAll('[data-cnt-loc]').forEach(b => b.onclick = () => {
+    where = b.getAttribute('data-cnt-loc');
+    document.querySelectorAll('[data-cnt-loc]').forEach(x => x.className = x.getAttribute('data-cnt-loc') === where ? 'btn-primary' : 'btn-secondary');
+    go();
+  });
+  document.getElementById('cnt-h-go').onclick = go;
+  document.getElementById('cnt-h-csv').onclick = () => { if (cntHist) countHistCsv_(); else alert('Press Show first.'); };
+  go();
+}
+function cntDiff_(n) { return n > 0 ? `<span style="color:var(--green);font-weight:700;">+${mfgQty_(n)}</span>` : n < 0 ? `<span style="color:var(--crit);font-weight:700;">−${mfgQty_(-n)}</span>` : '<span class="prep-meta">0</span>'; }
+function renderCountHistory_() {
+  const d = cntHist, el = document.getElementById('cnt-h-body');
+  if (!el) return;
+  if (!d.counts.length) { el.innerHTML = '<p class="prep-meta">No stock-takes in this period.</p>'; return; }
+  const T = d.totals, both = d.location === 'all';
+  el.innerHTML = `<p style="font-weight:700;margin:0 0 8px;">${T.counts} stock-take(s) · ${T.products} product counts · <span style="color:var(--green);">${mfgQty_(T.over)} more found</span> · <span style="color:var(--crit);">${mfgQty_(T.short)} missing</span></p>
+    <div style="max-height:55vh;overflow:auto;">${d.counts.map((c, i) => `<details data-cnt-i="${i}" style="border:2px solid var(--line);border-radius:10px;margin-bottom:8px;">
+      <summary style="cursor:pointer;padding:10px 12px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;">
+        <strong>${escapeHtml(fmtTime(c.at))}</strong><span>${escapeHtml(c.by || '?')}</span>${both || c.location === 'Cape Town' ? `<span class="prep-meta">${escapeHtml(c.location)}</span>` : ''}
+        <span class="prep-meta">${c.products} product(s), ${c.changed} changed</span>
+        <span style="margin-left:auto;">${c.over ? cntDiff_(c.over) + ' found ' : ''}${c.short ? cntDiff_(-c.short) + ' missing' : ''}${!c.over && !c.short ? '<span class="prep-meta">all matched</span>' : ''}</span></summary>
+      <div style="padding:0 12px 10px;"><table class="prep-table"><tr><th>Product</th><th class="num">On record</th><th class="num">Counted</th><th class="num">Difference</th></tr>
+        ${c.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td class="num">${mfgQty_(l.recorded)}</td><td class="num"><strong>${mfgQty_(l.counted)}</strong></td><td class="num">${cntDiff_(l.diff)}</td></tr>`).join('')}
+        <tr style="border-top:2px solid var(--ink,#111);"><td><strong>Total</strong></td><td class="num">${mfgQty_(c.recorded)}</td><td class="num"><strong>${mfgQty_(c.counted)}</strong></td><td class="num">${cntDiff_(c.net)}</td></tr></table></div>
+    </details>`).join('')}</div>`;
+}
+function countHistCsv_() {
+  const head = ['Counted at', 'Counted by', 'Where', 'Product', 'On record', 'Counted', 'Difference'];
+  const rows = [];
+  cntHist.counts.forEach(c => c.lines.forEach(l => rows.push([fmtTime(c.at), c.by, c.location, l.product, l.recorded, l.counted, l.diff])));
+  const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
+  const where = cntHist.location === 'all' ? 'Jhb and Cape Town' : cntHist.location;
+  a.download = 'Blendid stock-takes ' + where + ' ' + cntHist.from + ' to ' + cntHist.to + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function openCptProduct_(key) {
   const p = cptData.products.find(x => x.key === key);
   if (!p) return;
@@ -2773,6 +2838,9 @@ document.querySelectorAll('[data-mfg-tab]').forEach(b => b.onclick = () => setMf
 document.getElementById('cpt-refresh-btn').onclick = () => loadCpt_(true);
 document.getElementById('cpt-send-btn').onclick = () => { if (cptData) openCptSend_(); };
 document.getElementById('cpt-count-btn').onclick = () => { if (cptData) openCptCount_(); };
+document.getElementById('cpt-counts-btn').onclick = () => openCountHistory_('Cape Town');
+document.getElementById('mfg-counts-btn').onclick = () => openCountHistory_('Jhb');
+document.getElementById('stk-counts-btn').onclick = () => openCountHistory_('Jhb');
 document.getElementById('cpt-search').oninput = () => renderCpt_();
 document.querySelectorAll('[data-prod-sec]').forEach(b => b.onclick = () => setProdSec_(b.getAttribute('data-prod-sec')));
 setProdSec_(prodSec);
