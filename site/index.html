@@ -49,7 +49,10 @@
      fixes for the mobile issue (admin-tabs' own contained horizontal
      scroll, and the Users-tab row stacking below ~520px) don't have this
      problem and are enough on their own. */
-  html,body{height:100%;max-width:100%;}
+  /* 11 Dec 2026: min-height, not height - a body capped at one screen let the sticky top bar scroll away after one screen */
+  html{height:100%;}
+  html,body{max-width:100%;}
+  body{min-height:100%;}
   body{
     margin:0;
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -1050,7 +1053,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.10';
+const SITE_VERSION = '2026-12-11.11';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
