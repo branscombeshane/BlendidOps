@@ -870,7 +870,25 @@
     <button class="nav-tab" data-mfg-tab="stock">Stock</button>
     <button class="nav-tab hidden" data-mfg-tab="cpt">Cape Town <span class="nav-badge" id="cpt-tab-count"></span></button>
     <button class="nav-tab" data-mfg-tab="cost">Recipes &amp; costing</button>
+    <button class="nav-tab" data-mfg-tab="rcv">Receiving</button>
   </nav>
+
+  <!-- 11 Dec 2026: receiving of smoothie ingredients (server Receiving.gs); also booked in from the Daily Fruit Procurement app -->
+  <section id="mfg-rcv" class="page hidden">
+    <div class="page-head">
+      <h1 class="page-title">Receiving</h1>
+      <div class="toolbar">
+        <button class="btn-primary tb-main" id="rcv-book-btn">＋ Book in a delivery</button>
+        <input type="search" class="tb-search" id="rcv-search" placeholder="Find a supplier, ingredient, lot…">
+        <label class="prep-meta">From <input type="date" id="rcv-from"></label>
+        <label class="prep-meta">To <input type="date" id="rcv-to"></label>
+        <button class="icon-tool" id="rcv-refresh-btn" title="Refresh">↻</button>
+      </div>
+    </div>
+    <div class="prep-stats" id="rcv-stats"></div>
+    <div id="rcv-msg"></div>
+    <div class="panel"><div id="rcv-list"></div></div>
+  </section>
 
   <!-- 28 Nov 2026: stock on hand (server StockView.gs) -->
   <section id="mfg-stock" class="page hidden">
@@ -1061,7 +1079,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.14';
+const SITE_VERSION = '2026-12-11.15';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1221,7 +1239,7 @@ function showApp_() {
 function signOut(message) {
   userName = userToken = userRole = userShift = '';
   ['bl_user_name', 'bl_user_token', 'bl_user_role', 'bl_user_shift'].forEach(k => sessionStorage.removeItem(k));
-  mfgData = null; costData = null; cptData = null; ordData = null; stkData = null;
+  mfgData = null; costData = null; cptData = null; ordData = null; stkData = null; rcvData = null;
   document.getElementById('topbar').classList.add('hidden');
   document.getElementById('mfg-view').classList.add('hidden');
   document.getElementById('shift-select-screen').classList.add('hidden');
@@ -1359,6 +1377,7 @@ function loadMfg_(manual) {
   if (mfgTab === 'orders') { if (ordView === 'history') loadOrdHistory_(manual); else loadOrders_(manual); return; }
   if (mfgTab === 'stock') { loadStock_(manual); return; }
   if (mfgTab === 'cpt') { loadCpt_(manual); return; }
+  if (mfgTab === 'rcv') { loadRcv_(manual); return; }
   if (!isBlendid_() || mfgLoading) return;
   mfgLoading = true;
   if (!mfgData) document.getElementById('mfg-planner').innerHTML = '<p class="prep-meta">Loading stock…</p>';
@@ -1651,7 +1670,7 @@ function openMfgUsage_() {
 }
 // 28 Nov 2026: RECIPES AND COSTING (server: Costing.gs; imported from Shane's BLENDID.xlsx). Everyone sees recipes (what
 // goes in, kg); managers also see costs, prices and GP and can edit. cost = ingredients x (1 + %) + packaging.
-let mfgTab = ['cost', 'prod', 'orders', 'stock', 'cpt'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
+let mfgTab = ['cost', 'prod', 'orders', 'stock', 'cpt', 'rcv'].indexOf(localStorage.getItem('bl_tab')) >= 0 ? localStorage.getItem('bl_tab') : 'orders', costData = null, costLoading = false;
 // 30 Nov 2026: Cape Town logins (Daily Fruit Cape Town staff) only see Cape Town's orders and stock
 const isCptLogin_ = () => userRole === 'Cape Town';
 const cptCanSee_ = () => isCptLogin_() || mfgCanManage_();
@@ -1660,9 +1679,10 @@ const costGp_ = g => g === null || g === undefined ? '-' : `<span style="font-we
 function setMfgTab_(t) {
   if (isCptLogin_() && t !== 'orders' && t !== 'cpt') t = 'cpt';
   if (t === 'cpt' && !cptCanSee_()) t = 'orders';
+  if (isRcvLogin_()) t = 'rcv'; // the receiving bay clerk only books in deliveries
   document.querySelectorAll('[data-mfg-tab]').forEach(b => {
     const k = b.getAttribute('data-mfg-tab');
-    b.classList.toggle('hidden', k === 'cpt' ? !cptCanSee_() : (isCptLogin_() && k !== 'orders'));
+    b.classList.toggle('hidden', isRcvLogin_() ? k !== 'rcv' : k === 'cpt' ? !cptCanSee_() : k === 'rcv' ? isCptLogin_() : (isCptLogin_() && k !== 'orders'));
   });
   mfgTab = t; localStorage.setItem('bl_tab', t);
   document.getElementById('mfg-cpt').classList.toggle('hidden', t !== 'cpt');
@@ -1670,6 +1690,7 @@ function setMfgTab_(t) {
   document.getElementById('mfg-cost').classList.toggle('hidden', t !== 'cost');
   document.getElementById('mfg-orders').classList.toggle('hidden', t !== 'orders');
   document.getElementById('mfg-stock').classList.toggle('hidden', t !== 'stock');
+  document.getElementById('mfg-rcv').classList.toggle('hidden', t !== 'rcv');
   document.querySelectorAll('[data-mfg-tab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-mfg-tab') === t));
   closeMenus_();
   if (boardView === 'mfg') loadMfg_(false);
@@ -3174,6 +3195,113 @@ document.getElementById('ord-search').oninput = () => renderOrders_();
 document.getElementById('ord-day').onchange = () => loadOrders_(true);
 if (userToken) showApp_(); else signOut('');
 // refresh the plan every 5 minutes while the page is open and visible
+// 11 Dec 2026 (Shane: Blendid and Daily Fruit share a receiving bay): RECEIVING of smoothie ingredients (server Receiving.gs).
+// Deliveries (supplier, delivery note, temperature) with a line per ingredient (qty, unit, best before, supplier's lot). Booked in
+// here or from the Daily Fruit Procurement app's Receiving page (its Blendid tab). Role 'Receiving' = the bay clerk: sees only this
+// page. Managers can cancel a wrong delivery (kept, marked cancelled).
+var rcvData = null, rcvLoading = false, rcvFilter = '', rcvFrom = '', rcvTo = ''; // var: signOut() can run before this line at start-up
+function isRcvLogin_() { return userRole === 'Receiving'; }
+function loadRcv_(manual) {
+  if (rcvLoading) return;
+  rcvLoading = true;
+  if (!rcvData) document.getElementById('rcv-list').innerHTML = '<p class="prep-meta">Loading deliveries…</p>';
+  apiGet('getBlendidReceiving', { from: rcvFrom, to: rcvTo }, manual || !rcvData ? { loadingLabel: 'Loading deliveries…' } : { silent: true })
+    .then(d => { rcvData = d; renderRcv_(); })
+    .catch(err => { document.getElementById('rcv-list').innerHTML = '<p class="prep-meta">Could not load deliveries: ' + escapeHtml(err.message) + '</p>'; })
+    .finally(() => { rcvLoading = false; });
+}
+function renderRcv_() {
+  const d = rcvData; if (!d) return;
+  const all = d.deliveries || [], live = all.filter(x => x.status !== 'Cancelled');
+  const todays = live.filter(x => x.day === d.today), cancelled = all.filter(x => x.status === 'Cancelled');
+  const lines = live.reduce((a, x) => a + (x.lines || []).length, 0);
+  const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${rcvFilter === key ? 'selected' : ''}" data-rcv-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
+  document.getElementById('rcv-stats').innerHTML =
+    tile('today', todays.length, 'Booked in today', 'Tap to list only today\'s.', '') +
+    tile('', live.length, 'Deliveries', mfgDate_(d.from) + ' to ' + mfgDate_(d.to) + ' · ' + lines + ' ingredient line' + (lines === 1 ? '' : 's') + '. Tap to list all.', '') +
+    tile('cancelled', cancelled.length, 'Cancelled', 'Kept on record, marked cancelled. Tap to list them.', cancelled.length ? 'crit' : '');
+  document.querySelectorAll('[data-rcv-filter]').forEach(el => el.onclick = () => { const k = el.getAttribute('data-rcv-filter'); rcvFilter = rcvFilter === k ? '' : k; renderRcv_(); });
+  const q = (document.getElementById('rcv-search').value || '').trim().toLowerCase();
+  let shown = rcvFilter === 'today' ? todays : rcvFilter === 'cancelled' ? cancelled : all;
+  if (q) shown = shown.filter(x => [x.id, x.supplier, x.ref, x.receivedBy, x.notes].concat((x.lines || []).map(l => l.ingredient + ' ' + l.batchRef)).join(' ').toLowerCase().indexOf(q) >= 0);
+  document.getElementById('rcv-list').innerHTML = !shown.length ? '<p class="prep-meta">No deliveries here.</p>' : `<table class="prep-table">
+    <tr><th>Delivery</th><th>Supplier</th><th>What came in</th><th class="num">Temp</th><th>By</th><th></th></tr>
+    ${shown.map(x => {
+      const can = x.status === 'Cancelled';
+      return `<tr${can ? ' style="opacity:.6;"' : ''}>
+        <td><strong>${escapeHtml(x.id)}</strong><br><span class="prep-meta">${escapeHtml(fmtTime(x.receivedAt))}</span>${x.source && x.source !== 'Blendid site' ? `<br><span class="prep-meta">${escapeHtml(x.source)}</span>` : ''}</td>
+        <td>${escapeHtml(x.supplier)}${x.ref ? `<br><span class="prep-meta">${escapeHtml(x.ref)}</span>` : ''}</td>
+        <td>${(x.lines || []).map(l => `${escapeHtml(l.ingredient)} <strong>${mfgQty_(l.qty)} ${escapeHtml(l.unit)}</strong>${l.bestBefore ? ` <span class="prep-meta">bb ${escapeHtml(mfgDate_(l.bestBefore))}</span>` : ''}${l.batchRef ? ` <span class="prep-meta">lot ${escapeHtml(l.batchRef)}</span>` : ''}${l.note ? ` <span class="prep-meta">· ${escapeHtml(l.note)}</span>` : ''}`).join('<br>')}${x.notes ? `<div class="prep-meta" style="margin-top:4px;">📝 ${escapeHtml(x.notes)}</div>` : ''}</td>
+        <td class="num">${x.tempC === '' || x.tempC === null || x.tempC === undefined ? '-' : mfgQty_(x.tempC) + ' °C'}</td>
+        <td>${escapeHtml(x.receivedBy)}</td>
+        <td>${can ? `<span style="color:var(--crit);font-weight:800;">Cancelled</span><br><span class="prep-meta">${escapeHtml(x.cancelReason)} (${escapeHtml(x.cancelledBy)})</span>` : d.canManage ? `<button class="btn-secondary" data-rcv-cancel="${escapeHtml(x.id)}" style="padding:4px 10px;font-size:13px;">Cancel</button>` : ''}</td>
+      </tr>`;
+    }).join('')}</table>`;
+  document.querySelectorAll('[data-rcv-cancel]').forEach(b => b.onclick = () => {
+    const id = b.getAttribute('data-rcv-cancel');
+    const reason = prompt('Why is ' + id + ' cancelled? It stays on record, marked cancelled.');
+    if (reason === null) return;
+    if (!reason.trim()) { alert('Say why it is cancelled.'); return; }
+    apiPost('blendidCancelDelivery', { id: id, reason: reason.trim() }, { loadingLabel: 'Cancelling…' }).then(() => loadRcv_(true)).catch(err => alert(err.message));
+  });
+}
+function openRcvBook_() {
+  const d = rcvData || {}, units = (d.units && d.units.length) ? d.units : ['kg', 'g', 'l', 'ml', 'each', 'box', 'case', 'bag', 'tub', 'bottle', 'tray'];
+  const ings = d.ingredients || [];
+  const inp = 'padding:6px;border:2px solid var(--line);border-radius:8px;box-sizing:border-box;';
+  const row = () => `<tr class="rcv-row">
+    <td><input class="rcv-ing" list="rcv-ings" placeholder="e.g. Mango pulp" style="width:100%;min-width:150px;${inp}"></td>
+    <td><input class="rcv-qty" inputmode="decimal" style="width:70px;${inp}"></td>
+    <td><select class="rcv-unit" style="${inp}">${units.map(u => `<option>${escapeHtml(u)}</option>`).join('')}</select></td>
+    <td><input class="rcv-bb" type="date" style="${inp}"></td>
+    <td><input class="rcv-lot" placeholder="supplier's lot" style="width:110px;${inp}"></td>
+    <td><input class="rcv-note" placeholder="damaged, short…" style="width:130px;${inp}"></td>
+    <td><button class="btn-secondary rcv-del" title="Remove" style="padding:4px 8px;">✕</button></td></tr>`;
+  mfgModal_('Book in a delivery', 'Smoothie ingredients that arrived. One line per ingredient; a new name is added to the ingredient list (a manager prices it later).',
+    `<datalist id="rcv-ings">${ings.map(g => `<option value="${escapeHtml(g.name)}">`).join('')}</datalist>
+    <datalist id="rcv-sups">${(d.suppliers || []).map(s => `<option value="${escapeHtml(s)}">`).join('')}</datalist>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <label class="prep-meta" style="flex:1;min-width:180px;">Supplier<br><input id="rcv-sup" list="rcv-sups" style="width:100%;${inp}"></label>
+      <label class="prep-meta" style="min-width:150px;">Delivery note / invoice no.<br><input id="rcv-ref" style="width:100%;${inp}"></label>
+      <label class="prep-meta" style="width:110px;">Temperature °C<br><input id="rcv-temp" inputmode="decimal" placeholder="e.g. -18" style="width:100%;${inp}"></label>
+    </div>
+    <div style="overflow-x:auto;margin-top:10px;"><table class="prep-table" id="rcv-table"><tr><th>Ingredient</th><th>Qty</th><th>Unit</th><th>Best before</th><th>Batch / lot</th><th>Note</th><th></th></tr>${row()}</table></div>
+    <button class="btn-secondary" id="rcv-add" style="padding:4px 10px;font-size:13px;margin-top:4px;">+ line</button>
+    <label class="prep-meta" style="display:block;margin-top:10px;">Notes on the delivery<br><textarea id="rcv-notes" rows="2" style="width:100%;${inp}font-family:inherit;"></textarea></label>
+    <div id="rcv-err" style="color:var(--crit);font-weight:700;margin:8px 0;"></div>
+    <button class="btn-primary" id="rcv-save" style="width:100%;">Save delivery</button>`, true);
+  const wire = () => {
+    document.querySelectorAll('.rcv-del').forEach(x => x.onclick = () => { if (document.querySelectorAll('.rcv-row').length > 1) x.closest('tr').remove(); });
+    // A known ingredient brings its usual unit (e.g. bottles of syrup) unless one was picked already.
+    document.querySelectorAll('.rcv-ing').forEach(x => x.oninput = () => {
+      const g = ings.find(i => String(i.name).toLowerCase() === x.value.trim().toLowerCase());
+      const sel = x.closest('tr').querySelector('.rcv-unit');
+      if (g && g.unit && sel.value === units[0] && units.indexOf(g.unit) >= 0) sel.value = g.unit;
+    });
+  };
+  wire();
+  document.getElementById('rcv-add').onclick = () => { document.querySelector('#rcv-table tbody').insertAdjacentHTML('beforeend', row()); wire(); const all = document.querySelectorAll('.rcv-ing'); all[all.length - 1].focus(); };
+  setTimeout(() => document.getElementById('rcv-sup').focus(), 50);
+  document.getElementById('rcv-save').onclick = () => {
+    const err = document.getElementById('rcv-err'); err.textContent = '';
+    const lines = [...document.querySelectorAll('.rcv-row')].map(tr => ({ ingredient: tr.querySelector('.rcv-ing').value.trim(), qty: tr.querySelector('.rcv-qty').value.trim(), unit: tr.querySelector('.rcv-unit').value,
+      bestBefore: tr.querySelector('.rcv-bb').value, batchRef: tr.querySelector('.rcv-lot').value.trim(), note: tr.querySelector('.rcv-note').value.trim() })).filter(l => l.ingredient || l.qty);
+    const supplier = document.getElementById('rcv-sup').value.trim();
+    if (!supplier) { err.textContent = 'Type the supplier.'; return; }
+    if (!lines.length) { err.textContent = 'Add at least one ingredient.'; return; }
+    if (lines.some(l => !l.ingredient)) { err.textContent = 'Every line needs an ingredient.'; return; }
+    const btn = document.getElementById('rcv-save'); btn.disabled = true;
+    apiPost('blendidReceiveDelivery', { supplier: supplier, ref: document.getElementById('rcv-ref').value.trim(), tempC: document.getElementById('rcv-temp').value.trim(),
+      notes: document.getElementById('rcv-notes').value.trim(), lines: lines, source: 'Blendid site' }, { loadingLabel: 'Saving delivery…' })
+      .then(r => { mfgCloseModal_(); rcvFilter = ''; loadRcv_(true); document.getElementById('rcv-msg').innerHTML = '<p class="callout" style="color:var(--green-dark);font-weight:700;">Saved ' + escapeHtml(r.id) + ' - ' + r.lines + ' line' + (r.lines === 1 ? '' : 's') + '.</p>'; })
+      .catch(e => { err.textContent = e.message; btn.disabled = false; });
+  };
+}
+document.getElementById('rcv-book-btn').onclick = () => { document.getElementById('rcv-msg').innerHTML = ''; openRcvBook_(); };
+document.getElementById('rcv-refresh-btn').onclick = () => loadRcv_(true);
+document.getElementById('rcv-search').oninput = () => renderRcv_();
+document.getElementById('rcv-from').onchange = e => { rcvFrom = e.target.value; loadRcv_(true); };
+document.getElementById('rcv-to').onchange = e => { rcvTo = e.target.value; loadRcv_(true); };
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'prod') loadMfg_(false); }, 300000);
 // order board: new orders arrive from Sage every ~10 min - look every minute while it is open
 setInterval(() => { if (userToken && !document.hidden && mfgTab === 'orders') loadOrders_(false); }, 60000);
@@ -3182,7 +3310,7 @@ setInterval(() => { if (userToken && !document.hidden && mfgTab === 'orders') lo
 // Never while a window is open or customers are being changed (a re-draw would lose what was typed).
 const quietRefreshOk_ = () => userToken && !document.hidden && document.getElementById('prep-info-modal').classList.contains('hidden')
   && !cptCustDirty;
-setInterval(() => { if (quietRefreshOk_() && (mfgTab === 'cpt' || mfgTab === 'stock')) loadMfg_(false); }, 60000);
+setInterval(() => { if (quietRefreshOk_() && (mfgTab === 'cpt' || mfgTab === 'stock' || mfgTab === 'rcv')) loadMfg_(false); }, 60000);
 document.addEventListener('visibilitychange', () => { if (quietRefreshOk_()) loadMfg_(false); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
