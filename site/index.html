@@ -801,6 +801,16 @@
     .toolbar{width:100%;}
     .sub-nav{display:flex;}
   }
+
+  /* 11 Dec 2026 (Shane: "can't see the close button"): the window's title and Close stay put, only the middle scrolls;
+     ✕ top right as well */
+  #prep-info-modal .modal-box{display:flex;flex-direction:column;overflow:hidden;position:relative;max-height:92vh;}
+  #prep-info-modal #prep-info-body{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -24px;padding:0 24px 4px;}
+  #prep-info-modal .modal-actions{flex:0 0 auto;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
+  #prep-info-modal h2{padding-right:44px;}
+  .modal-x{position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:#fff;
+    font-size:16px;line-height:1;color:#000;display:flex;align-items:center;justify-content:center;z-index:2;}
+  .modal-x:hover{border-color:#000;}
 </style>
 </head>
 <body class="biz-blendid" data-print-target="slip">
@@ -837,7 +847,7 @@
     <span class="pill-btn" id="topbar-user-label"></span>
     <button class="icon-btn" id="pw-change-btn" title="Change my password">🔑</button>
     <button class="icon-btn" id="logout-btn" title="Sign out">⎋</button>
-    <button class="icon-btn hidden" id="admin-gear-btn" title="Admin">⚙</button>
+    <button class="icon-btn hidden" id="admin-gear-btn" title="Settings">⚙</button>
   </div>
 </div>
 
@@ -929,17 +939,16 @@
       <button class="sub-tab active" data-cpt-sec="overview">On the way <span class="sub-badge" id="cpt-transit-count">0</span></button>
       <button class="sub-tab" data-cpt-sec="stock">Stock per product</button>
       <button class="sub-tab" data-cpt-sec="transfers">Transfers received</button>
-      <button class="sub-tab" data-cpt-sec="settings">Settings</button>
     </div>
     <div data-cpt-part="overview"><div id="cpt-transit"></div></div>
     <div data-cpt-part="stock" class="panel hidden">
       <div class="panel-head"><span>Stock per product</span><input type="search" class="tb-search" id="cpt-search" placeholder="Find a product…"></div>
       <div id="cpt-products"></div>
+      <div id="cpt-note" style="margin-top:10px;"></div>
     </div>
     <div data-cpt-part="transfers" class="panel hidden"><div id="cpt-recent"></div></div>
     <!-- 11 Dec 2026 (Shane): Customers tab removed - branches come from the Sage category on each order -->
     <div id="cpt-customers-wrap" class="hidden"><span id="cpt-cust-count"></span><div id="cpt-customers"></div></div>
-    <div data-cpt-part="settings" class="panel hidden"><div id="cpt-note"></div></div>
   </section>
 
   <section id="mfg-cost" class="page hidden">
@@ -998,6 +1007,7 @@
 
 <div class="modal-overlay hidden" id="prep-info-modal">
   <div class="modal-box" style="max-width:600px;">
+    <button class="modal-x" id="prep-info-x" title="Close" aria-label="Close">✕</button>
     <h2 id="prep-info-title"></h2>
     <div class="modal-sub" id="prep-info-sub"></div>
     <div id="prep-info-body"></div>
@@ -1040,7 +1050,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.8';
+const SITE_VERSION = '2026-12-11.10';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -1230,7 +1240,7 @@ function renderAdmin_(d) {
       <div class="adm-body" style="padding:0 14px 12px;${admOpen_[id] ? '' : 'display:none;'}">${sub ? `<div class="prep-meta" style="margin-bottom:8px;">${sub}</div>` : ''}${body}</div></div>`;
   const sub = t => `<div style="font-weight:700;font-size:14px;margin:14px 0 6px;">${t}</div>`;
   const alerts = d.alerts || [];
-  mfgModal_('Admin', 'Blendid logins, shifts and e-mail alerts. Tap a heading to open it.',
+  mfgModal_('Settings', 'Logins, shifts, Cape Town and e-mail alerts. Tap a heading to open it.',
     `${sec('adm-sec-logins', '👤 Logins', d.users.filter(u => u.active).length + ' active', 'Only Blendid. Nobody can see a password: a new login (or a reset) gets a temporary one, and the person chooses their own at their next sign-in.', `
     <table class="prep-table"><tr><th>Name</th><th>Role</th><th>On</th><th></th></tr>
     ${d.users.map(u => `<tr data-adm-user="${escapeHtml(u.name)}"><td><input class="adm-name" value="${escapeHtml(u.name)}" style="width:100%;${inp}">${u.mustChange ? '<br><span class="prep-meta">has a temporary password</span>' : ''}</td>
@@ -1250,6 +1260,14 @@ function renderAdmin_(d) {
     <table class="prep-table">${d.shifts.map(s => `<tr><td>${escapeHtml(s.name)}</td><td><label class="prep-meta"><input type="checkbox" data-adm-shift="${escapeHtml(s.name)}" ${s.active ? 'checked' : ''}> in use</label></td></tr>`).join('')}</table>
     <div style="display:flex;gap:8px;margin-top:6px;"><input id="adm-new-shift" placeholder="New shift, e.g. Blendid Saturday" style="flex:1;${inp}"><button class="btn-secondary" id="adm-add-shift">Add shift</button></div>
     `)}
+    ${d.cpt ? sec('adm-sec-cpt', '🚚 Cape Town', d.cpt.coverDays + ' days · loads of ' + mfgQty_(d.cpt.loadUnits), 'How much stock Cape Town keeps, and the size of a load sent down.', `
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;">
+      <label class="prep-meta">Days of Cape Town sales to keep there<br><input id="adm-cpt-cover" type="number" min="1" max="120" value="${d.cpt.coverDays}" style="width:120px;${inp}"></label>
+      <label class="prep-meta">Smoothies in one load<br><input id="adm-cpt-load" type="number" min="10" step="10" value="${d.cpt.loadUnits}" style="width:130px;${inp}"></label>
+      <button class="btn-primary" id="adm-cpt-save">Save</button>
+    </div>
+    <p class="prep-meta" style="margin:8px 0 0;">Keep = sales a day × these days; "To send" fills Cape Town up to that. The load-due e-mail goes out when Cape Town's smoothies are one load (in boxes of ${d.cpt.box}) under what it should keep - who gets it is under E-mail alerts.</p>
+    `) : ''}
     ${sec('adm-sec-mail', '✉ E-mail alerts', alerts.length + ' alert' + (alerts.length === 1 ? '' : 's'), 'Every e-mail the app sends by itself, and who gets it.', `
     ${sub('Who gets which alert')}
     ${!alerts.length ? '<p class="prep-meta">No alerts set up.</p>' : alerts.map(a => `<div data-adm-alert="${escapeHtml(a.key)}" data-adm-optional="${a.optional ? 1 : ''}" style="border:2px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
@@ -1279,6 +1297,14 @@ function renderAdmin_(d) {
       .catch(err => alert(err.message));
   });
   const after = p => p.then(renderAdmin_).catch(err => alert(err.message));
+  const cs = document.getElementById('adm-cpt-save');
+  if (cs) cs.onclick = () => {
+    const cover = document.getElementById('adm-cpt-cover').value.trim(), load = document.getElementById('adm-cpt-load').value.trim();
+    apiPost('blendidSaveCptSettings', { coverDays: cover }, { loadingLabel: 'Saving…' })
+      .then(() => apiPost('blendidSaveCptAlert', { loadUnits: load }, { loadingLabel: 'Saving…' }))
+      .then(() => apiGet('getBlendidAdmin', {}, { loadingLabel: 'Loading…' })).then(d2 => { renderAdmin_(d2); if (cptData) loadCpt_(false); })
+      .catch(err => alert(err.message));
+  };
   document.querySelectorAll('[data-adm-user]').forEach(tr => {
     const orig = tr.getAttribute('data-adm-user');
     const vals = () => ({ originalName: orig, name: tr.querySelector('.adm-name').value.trim(), role: tr.querySelector('.adm-role').value, active: tr.querySelector('.adm-active').checked });
@@ -2495,28 +2521,11 @@ function renderCpt_() {
     cptFilter = cptFilter === k ? '' : k; renderCpt_();
   });
   const salesTxt = d.sales.days ? `Per day = Cape Town customers' orders over the last ${d.sales.days} day${d.sales.days === 1 ? '' : 's'} (${mfgDate_(d.sales.from)} – ${mfgDate_(d.sales.to)}, ${d.sales.orders} order${d.sales.orders === 1 ? '' : 's'})${d.sales.days < 14 ? ' - little history yet, treat as rough' : ''}.` : 'No Cape Town orders delivered in the last 28 days yet - no sales rate, so "send" only covers orders waiting.';
-  document.getElementById('cpt-note').innerHTML = (!d.startDay
-    ? `<p class="callout crit">No Cape Town stock-take yet. Orders marked ✓ Complete now are recorded but take nothing off Cape Town's stock. Mark every order that has left ✓ Complete, then count everything in the Cape Town freezer (📋 Cape Town stock-take): that count is the starting stock, and from then on each completed order comes off it.</p>`
-    : `<p class="prep-meta" style="margin:6px 0 0;">Cape Town stock record since its stock-take on ${escapeHtml(mfgDate_(d.startDay))}. Cape Town customers' orders come off Cape Town's stock when they are completed.</p>`) +
-    `<p class="prep-meta" style="margin:4px 0 0;">Keep ${d.coverDays} days of Cape Town sales there${mgr ? ' (<a href="#" id="cpt-cover">change</a>)' : ''}. ${salesTxt} ${mgr ? d.cptCustomers + ' customer' + (d.cptCustomers === 1 ? '' : 's') + ' marked Cape Town.' : ''}</p>`;
-  document.getElementById('cpt-warn').innerHTML = d.startDay ? '' : `<p class="callout crit">No Cape Town stock-take yet - completed orders take nothing off Cape Town's stock until the first count (📋 Stock-take). Details under Settings.</p>`;
-  if (d.load) document.getElementById('cpt-note').insertAdjacentHTML('beforeend', `<p class="prep-meta" style="margin:4px 0 0;">📧 When Cape Town's smoothies are ${mfgQty_(d.load.loadUnits)} or more under holding, an e-mail with the load to send (boxes of ${d.load.box}) goes to ${escapeHtml(d.load.alertTo)}${mgr ? ' (<a href="#" id="cpt-alert-edit">change</a>)' : ''}.${d.load.lastAlert ? ' Last sent ' + escapeHtml(fmtTime(d.load.lastAlert.at)) + '.' : ''}${!d.startDay ? ' Starts after Cape Town\'s first stock-take.' : ''}</p>`);
-  const ae = document.getElementById('cpt-alert-edit');
-  if (ae) ae.onclick = (e) => {
-    e.preventDefault();
-    const to = prompt('Who gets the Cape Town load e-mail? (addresses, separated by commas)', d.load.alertTo);
-    if (to === null) return;
-    const ld = prompt('Smoothies in one load sent to Cape Town:', String(d.load.loadUnits));
-    if (ld === null) return;
-    apiPost('blendidSaveCptAlert', { to: to.trim(), loadUnits: ld.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCpt_(true)).catch(err => alert(err.message));
-  };
-  const cv = document.getElementById('cpt-cover');
-  if (cv) cv.onclick = (e) => {
-    e.preventDefault();
-    const v = prompt('Days of Cape Town sales to keep in Cape Town (empty = 14):', String(d.coverDays));
-    if (v === null) return;
-    apiPost('blendidSaveCptSettings', { coverDays: v.trim() }, { loadingLabel: 'Saving…' }).then(() => loadCpt_(true)).catch(err => alert(err.message));
-  };
+  // 11 Dec 2026 (Shane): Cape Town settings (days to keep, load size, alert e-mails) live in the ⚙ Settings window
+  document.getElementById('cpt-note').innerHTML = (d.startDay
+    ? `<p class="prep-meta" style="margin:0;">Cape Town stock record since its stock-take on ${escapeHtml(mfgDate_(d.startDay))}. Cape Town customers' orders come off Cape Town's stock when they are completed.</p>` : '') +
+    `<p class="prep-meta" style="margin:4px 0 0;">Keep = ${d.coverDays} days of Cape Town sales${mgr ? ' (set in ⚙ Settings)' : ''}. ${salesTxt} ${mgr ? d.cptCustomers + ' customer' + (d.cptCustomers === 1 ? '' : 's') + ' marked Cape Town.' : ''}</p>`;
+  document.getElementById('cpt-warn').innerHTML = d.startDay ? '' : `<p class="callout crit">No Cape Town stock-take yet. Orders marked ✓ Complete take nothing off Cape Town's stock until Cape Town counts its freezer (📋 Stock-take): that count is the starting stock, and from then on each completed order comes off it.</p>`;
   // on the way
   document.getElementById('cpt-transit-count').textContent = d.inTransit.length;
   document.getElementById('cpt-transit').innerHTML = !d.inTransit.length ? '<p class="empty-state">Nothing on the way.</p>' :
@@ -2975,7 +2984,7 @@ function setStkSec_(k) {
   document.querySelectorAll('[data-stk-part]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-stk-part') !== k));
   document.querySelectorAll('[data-stk-sec]').forEach(b => b.classList.toggle('active', b.getAttribute('data-stk-sec') === k));
 }
-let cptSec = ['overview', 'stock', 'transfers', 'settings'].indexOf(localStorage.getItem('bl_cpt_sec')) >= 0 ? localStorage.getItem('bl_cpt_sec') : 'overview';
+let cptSec = ['overview', 'stock', 'transfers'].indexOf(localStorage.getItem('bl_cpt_sec')) >= 0 ? localStorage.getItem('bl_cpt_sec') : 'overview';
 function setCptSec_(k) {
   cptSec = k; localStorage.setItem('bl_cpt_sec', k);
   document.querySelectorAll('[data-cpt-part]').forEach(el => el.classList.toggle('hidden', el.getAttribute('data-cpt-part') !== k));
@@ -3024,6 +3033,8 @@ document.getElementById('pw-change-btn').onclick = openChangePassword_;
 document.getElementById('logout-btn').onclick = () => signOut('');
 document.getElementById('admin-gear-btn').onclick = openAdmin_;
 document.getElementById('prep-info-close-btn').onclick = mfgCloseModal_;
+document.getElementById('prep-info-x').onclick = mfgCloseModal_;
+document.addEventListener('keyup', (e) => { if (e.key === 'Escape' && !document.getElementById('prep-info-modal').classList.contains('hidden') && !document.querySelector('.menu-wrap.open')) mfgCloseModal_(); });
 document.getElementById('mfg-log-btn').onclick = () => openMfgLogBatch_('');
 document.getElementById('mfg-count-btn').onclick = () => openMfgStockTake_();
 document.getElementById('mfg-refresh-btn').onclick = () => loadMfg_(true);
