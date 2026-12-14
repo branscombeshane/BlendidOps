@@ -755,6 +755,11 @@
   .sub-tab:hover{color:#000;}
   .sub-tab.active{background:#fff;color:#000;box-shadow:0 1px 3px rgba(0,0,0,.12);}
   .sub-tab.hidden{display:none;}
+  /* 14 Dec 2026 (Shane: "pin it"): Orders title, search and Board/History pinned under the tab bar (--nav-h set by navTop_) */
+  .ord-pin{position:sticky;top:calc(var(--tb-h,66px) + var(--nav-h,49px));z-index:14;background:var(--bg);
+    margin:-22px -20px 14px;padding:14px 20px 10px;border-bottom:1px solid var(--line);}
+  .ord-pin .page-head{margin-bottom:10px;}
+  .ord-pin .sub-nav{margin:0;}
   .sub-badge{background:#000;color:#fff;border-radius:9px;padding:0 7px;font-size:11px;font-weight:700;}
   /* segmented Jhb / Cape Town switches made by the screens */
   .seg-wrap{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;}
@@ -799,6 +804,7 @@
   @media (max-width:700px){
     #mfg-view{padding:0 12px 30px;}
     .main-nav{margin:0 -12px;padding:0 12px;}
+    .ord-pin{margin-left:-12px;margin-right:-12px;padding-left:12px;padding-right:12px;}
     .page-title{font-size:18px;letter-spacing:3px;}
     .tb-search{min-width:0;flex:1;}
     .toolbar{width:100%;}
@@ -920,6 +926,8 @@
 
   <!-- 28 Nov 2026: order board (server Orders.gs) -->
   <section id="mfg-orders" class="page hidden">
+    <!-- 14 Dec 2026 (Shane): title, search and Board/History stay pinned under the tabs while the orders scroll -->
+    <div class="ord-pin" id="ord-pin">
     <div class="page-head">
       <h1 class="page-title">Orders <span class="count" id="ord-toprint-count">0</span></h1>
       <div class="toolbar">
@@ -931,6 +939,7 @@
     <div class="sub-nav">
       <button class="sub-tab active" data-ord-view="board">Board</button>
       <button class="sub-tab" data-ord-view="history">History</button>
+    </div>
     </div>
     <div id="ord-history" class="hidden">
       <div class="filter-bar">
@@ -1087,7 +1096,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-14.1';
+const SITE_VERSION = '2026-12-14.2';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -3231,7 +3240,7 @@ document.querySelectorAll('[data-stk-sec]').forEach(b => b.onclick = () => setSt
 document.querySelectorAll('[data-cpt-sec]').forEach(b => b.onclick = () => setCptSec_(b.getAttribute('data-cpt-sec')));
 setStkSec_(stkSec); setCptSec_(cptSec);
 // keep the tab bar just under the top bar
-function navTop_() { const tb = document.getElementById('topbar'); document.documentElement.style.setProperty('--tb-h', (tb && tb.offsetHeight || 0) + 'px'); }
+function navTop_() { const tb = document.getElementById('topbar'), nv = document.getElementById('mfg-tabs'); document.documentElement.style.setProperty('--tb-h', (tb && tb.offsetHeight || 0) + 'px'); if (nv && nv.offsetHeight) document.documentElement.style.setProperty('--nav-h', nv.offsetHeight + 'px'); }
 window.addEventListener('resize', navTop_); setInterval(navTop_, 2000); navTop_();
 
 /* ---------------- start-up ---------------- */
