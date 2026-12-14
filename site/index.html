@@ -1087,7 +1087,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-11.20';
+const SITE_VERSION = '2026-12-14.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -3039,8 +3039,14 @@ function openCptLoad_() {
     !L.lines.length ? '<p class="prep-meta">Nothing to send.</p>' : `<table class="prep-table"><tr><th>Product</th><th class="num">Send</th><th class="num">Boxes</th><th class="num">In Cape Town</th><th class="num">On the way</th><th class="num">Orders</th><th class="num">Keep</th>${cptData.canManage ? '<th class="num">Jhb has</th>' : ''}</tr>
     ${L.lines.map(l => `<tr style="${l.short ? 'color:var(--crit);' : ''}"><td>${escapeHtml(l.product)}</td><td class="num"><strong>${mfgQty_(l.qty)}${l.isCase ? ' cases' : ''}</strong>${l.isCase ? `<br><span class="prep-meta">${mfgQty_(l.smoothies)} smoothies</span>` : ''}${l.extra ? `<br><span class="prep-meta">${l.extra === l.qty ? 'all' : mfgQty_(l.extra)} to fill the load</span>` : ''}</td><td class="num">${l.boxes}</td><td class="num">${mfgQty_(l.onHand)}</td><td class="num">${mfgQty_(l.inTransit)}</td><td class="num">${mfgQty_(l.waiting)}</td><td class="num">${mfgQty_(l.keep)}</td>${cptData.canManage ? `<td class="num prep-meta">${mfgQty_(l.jhbOnHand)}</td>` : ''}</tr>`).join('')}
     <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(L.units)}</strong><br><span class="prep-meta">smoothies</span></td><td class="num"><strong>${mfgQty_(L.boxes)}</strong></td><td colspan="${cptData.canManage ? 5 : 4}"></td></tr></table>
-    ${cptData.canManage ? '<button class="btn-primary" id="cpt-load-send" style="width:100%;margin-top:10px;">🚚 Send this load</button>' : ''}`, true);
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+      <button class="btn-secondary" id="cpt-load-print" style="flex:1;min-width:160px;">🖨 Print this load</button>
+      ${cptData.canManage ? '<button class="btn-primary" id="cpt-load-send" style="flex:1;min-width:160px;">🚚 Send this load</button>' : ''}
+    </div>`, true);
   const b = document.getElementById('cpt-load-send'); if (b) b.onclick = () => openCptSend_(true);
+  const pb = document.getElementById('cpt-load-print');
+  if (pb) pb.onclick = () => printCptLoad_(L.lines.map(l => ({ product: l.product, qty: l.qty, isCase: l.isCase, smoothies: l.smoothies, boxes: l.boxes, short: l.short })), 'Suggested load');
+  if (pb && !L.lines.length) pb.style.display = 'none';
 }
 function openCptSend_(fillLoad) {
   const list = cptData.products.slice().sort((a, b) => (b.suggest > 0) - (a.suggest > 0) || a.product.localeCompare(b.product));
@@ -3057,7 +3063,21 @@ function openCptSend_(fillLoad) {
       <div class="field" style="flex:1;min-width:180px;"><label>Notes</label><input type="text" id="cpt-send-notes"></div>
     </div>
     <div id="cpt-send-sum" class="prep-meta" style="font-weight:700;"></div>
-    <button class="btn-primary" id="cpt-send-save" style="width:100%;margin-top:8px;">Send</button>`, true);
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+      <button class="btn-secondary" id="cpt-send-print" style="flex:1;min-width:140px;">🖨 Print</button>
+      <button class="btn-primary" id="cpt-send-save" style="flex:2;min-width:180px;">Send</button>
+    </div>`, true);
+  // 14 Dec 2026 (Shane): print what is typed (the suggested load, changed or not) as a list to pick from
+  document.getElementById('cpt-send-print').onclick = () => {
+    const byP = {}; ((cptData.load && cptData.load.lines) || []).forEach(l => { byP[l.product] = l; });
+    const lines = [...document.querySelectorAll('.cpt-send-qty')].filter(x => Number(x.value) > 0).map(x => {
+      const p = x.getAttribute('data-product'), q = Number(x.value), l = byP[p];
+      const pr = cptData.products.find(y => y.product === p) || {};
+      return { product: p, qty: q, boxes: l && l.qty === q ? l.boxes : '', isCase: !!pr.isCase, smoothies: pr.isCase ? q * (pr.perUnit || 1) : '', short: !!pr.short };
+    });
+    if (!lines.length) { alert('Nothing to print - type a quantity or tap Suggested load.'); return; }
+    printCptLoad_(lines, 'Load to send');
+  };
   const sum = () => {
     const q = [...document.querySelectorAll('.cpt-send-qty')].filter(x => Number(x.value) > 0);
     const over = q.filter(x => Number(x.value) > Number(x.getAttribute('data-jhb')));
@@ -3135,6 +3155,24 @@ function openCptCount_() {
   };
 }
 // A4 delivery note that travels with the stock; Cape Town ticks / writes what arrived.
+// 14 Dec 2026 (Shane: "when clicking suggested load please add a print button to print the order"): A4 list to pick the
+// Cape Town load from, with a tick column and sign lines. Prints only; nothing is sent or taken off stock.
+function printCptLoad_(lines, title) {
+  const total = lines.reduce((a, l) => a + (l.isCase ? (Number(l.smoothies) || 0) : l.qty), 0);
+  const boxes = lines.reduce((a, l) => a + (Number(l.boxes) || 0), 0), anyBox = lines.some(l => l.boxes !== '' && l.boxes !== undefined);
+  const cell = 'border-bottom:1px solid #999;padding:5px 6px;';
+  document.getElementById('print-report').innerHTML = `<h1>Blendid → Daily Fruit Cape Town · ${escapeHtml(title)}</h1>
+    <div class="pr-sub">Printed ${escapeHtml(fmtDateTimeFull(new Date()))} by ${escapeHtml(userName || '')} · ${lines.length} product${lines.length === 1 ? '' : 's'} · ${mfgQty_(total)} smoothies${anyBox ? ' · ' + mfgQty_(boxes) + ' boxes' : ''}. Not sent yet: record it in the app (Cape Town > Send) when it leaves - that prints the delivery note with batches.</div>
+    <table class="pr-table" style="width:100%;border-collapse:collapse;margin-top:8px;"><tr><th style="text-align:left;${cell}">Product</th><th style="text-align:right;${cell}">Send</th>${anyBox ? `<th style="text-align:right;${cell}">Boxes</th>` : ''}<th style="text-align:center;${cell}">Picked ✓</th><th style="text-align:left;${cell}">Notes</th></tr>
+    ${lines.map(l => `<tr><td style="${cell}">${escapeHtml(l.product)}${l.short ? ' <strong>(short for orders)</strong>' : ''}</td><td style="text-align:right;${cell}"><strong>${mfgQty_(l.qty)}${l.isCase ? ' cases' : ''}</strong>${l.isCase && l.smoothies ? `<br><span style="font-size:10px;">${mfgQty_(l.smoothies)} smoothies</span>` : ''}</td>${anyBox ? `<td style="text-align:right;${cell}">${l.boxes === '' || l.boxes === undefined ? '' : mfgQty_(l.boxes)}</td>` : ''}<td style="text-align:center;${cell}">☐</td><td style="${cell}width:30%;"></td></tr>`).join('')}
+    <tr><td style="${cell}"><strong>Total</strong></td><td style="text-align:right;${cell}"><strong>${mfgQty_(total)}</strong><br><span style="font-size:10px;">smoothies</span></td>${anyBox ? `<td style="text-align:right;${cell}"><strong>${mfgQty_(boxes)}</strong></td>` : ''}<td style="${cell}"></td><td style="${cell}"></td></tr></table>
+    <div style="display:flex;gap:40px;margin-top:28px;font-size:11px;"><div>Picked by: ____________________</div><div>Checked by: ____________________</div><div>Date: ____________</div></div>`;
+  document.getElementById('print-page-style').textContent = '@page{ size:A4; margin:12mm; }';
+  document.body.setAttribute('data-print-target', 'report');
+  const back = () => { window.removeEventListener('afterprint', back); document.body.setAttribute('data-print-target', 'slip'); document.getElementById('print-page-style').textContent = '@page{ size:80mm auto; margin:0; }'; };
+  window.addEventListener('afterprint', back);
+  setTimeout(() => window.print(), 150);
+}
 function printCptTransfer_(t) {
   const rec = t.status === 'Received';
   document.getElementById('print-report').innerHTML = `<h1>Blendid → Daily Fruit Cape Town · transfer ${escapeHtml(t.id)}</h1>
