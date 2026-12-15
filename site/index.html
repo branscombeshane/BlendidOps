@@ -972,7 +972,7 @@
     <div class="page-head">
       <h1 class="page-title">Cape Town</h1>
       <div class="toolbar">
-        <button class="btn-primary tb-main hidden" id="cpt-send-btn">🚚 Send to Cape Town</button>
+        <button class="btn-primary tb-main hidden" id="cpt-send-btn">🚚 Order a load for Cape Town</button>
         <button class="tool-btn" id="cpt-count-btn">📋 Stock-take</button>
         <div class="menu-wrap"><button class="tool-btn menu-btn" data-menu="cpt-menu" aria-haspopup="true">More <span class="caret">▾</span></button><div class="menu-pop" id="cpt-menu"><button class="menu-item" id="cpt-counts-btn">📜 Stock-take history</button><button class="menu-item" id="cpt-hist-btn">📜 Transfer history / CSV</button></div></div>
         <button class="icon-tool" id="cpt-refresh-btn" title="Refresh">↻</button>
@@ -985,7 +985,7 @@
       <button class="sub-tab" data-cpt-sec="stock">Stock per product</button>
       <button class="sub-tab" data-cpt-sec="transfers">Transfers received</button>
     </div>
-    <div data-cpt-part="overview"><div id="cpt-transit"></div></div>
+    <div data-cpt-part="overview"><div id="cpt-topack"></div><div id="cpt-transit"></div></div>
     <div data-cpt-part="stock" class="panel hidden">
       <div class="panel-head"><span>Stock per product</span><input type="search" class="tb-search" id="cpt-search" placeholder="Find a product…"></div>
       <div id="cpt-products"></div>
@@ -1096,7 +1096,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-14.2';
+const SITE_VERSION = '2026-12-15.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2391,6 +2391,7 @@ function ordCardHtml_(o, printed) {
   const stamps = (o.printedAt ? `<div class="order-arrived">🖨 ${escapeHtml(o.printedBy)}${o.printedShift ? ' · ' + escapeHtml(o.printedShift) : ''} · ${fmtTime(o.printedAt)}${o.printCount > 1 ? ` · reprinted ${o.printCount - 1}× (last ${escapeHtml(o.lastPrintedBy)} ${fmtTime(o.lastPrintedAt)})` : ''}</div>` : '') +
     (done ? `<div class="order-arrived" style="color:var(--green);font-weight:700;">✓ Completed · ${escapeHtml(o.completedBy)}${o.completedShift ? ' · ' + escapeHtml(o.completedShift) : ''} · ${fmtTime(o.completedAt)}</div>` : '');
   // 9 Dec 2026 (Shane): Print slip + Complete on every tile - the slip starts the order, Complete = done and with dispatch
+  if (o.transfer) return cptBoardCardHtml_(o, done, stamps);
   const btns = done ? `<button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}">🖨 Print slip</button>`
     : `<div style="display:flex;gap:8px;align-items:stretch;margin-top:12px;"><button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;margin:0;">🖨 Print slip</button><button class="assign-btn" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:1;margin:0;background:#e9e6e0;color:#111;">✓ Complete</button></div>`; // same look on every tile (Shane 9 Dec)
   return `<div class="order-card ${done ? 'assigned' : late ? 'flag-crit' : due ? 'flag-warn' : 'flag-ok'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName).toLowerCase())}">
@@ -2404,6 +2405,22 @@ function ordCardHtml_(o, printed) {
       ${stamps}
     </div></div>
     <div class="item-summary"><span>${o.lines} item${o.lines === 1 ? '' : 's'}</span></div>
+    ${btns}
+  </div>`;
+}
+// 15 Dec 2026 (Shane): a load to Cape Town is packed in Jhb like an order - its tile is on the Jhb board until Complete
+function cptBoardCardHtml_(o, done, stamps) {
+  const btns = done ? `<button class="btn-secondary" data-ord-print="${escapeHtml(o.orderId)}">🖨 Print slip</button>`
+    : `<div style="display:flex;gap:8px;align-items:stretch;margin-top:12px;"><button class="assign-btn" data-ord-print="${escapeHtml(o.orderId)}" style="flex:1;margin:0;">🖨 Print slip</button><button class="assign-btn" data-ord-complete="${escapeHtml(o.orderId)}" style="flex:1;margin:0;background:#e9e6e0;color:#111;">✓ Complete</button></div>`;
+  return `<div class="order-card ${done ? 'assigned' : 'flag-warn'}" data-ord="${escapeHtml(o.orderId)}" data-search="${escapeHtml((o.sageRef + ' ' + o.customerName + ' cape town').toLowerCase())}">
+    <div class="order-card-head"><div>
+      <div class="order-ref">🚚 ${escapeHtml(o.sageRef)}</div>
+      <div class="order-customer">Load to Cape Town</div>
+      ${o.notes ? `<div class="order-notes">${escapeHtml(o.notes)}</div>` : ''}
+      <div class="order-arrived">Ordered ${fmtTime(o.createdAt)}${o.orderedBy ? ' by ' + escapeHtml(o.orderedBy) : ''}</div>
+      ${stamps}
+    </div></div>
+    <div class="item-summary"><span>${o.lines} product${o.lines === 1 ? '' : 's'} · ${mfgQty_(o.units)} units</span></div>
     ${btns}
   </div>`;
 }
@@ -2454,8 +2471,10 @@ function renderOrders_() {
   if (!document.getElementById('ord-day').value) document.getElementById('ord-day').value = ordData.day;
   // open orders (not completed), grouped by delivery day
   const groups = {};
-  tp.forEach(o => { const k = o.deliveryDate || ''; (groups[k] = groups[k] || []).push(o); });
+  const loads = tp.filter(o => o.transfer);
+  tp.filter(o => !o.transfer).forEach(o => { const k = o.deliveryDate || ''; (groups[k] = groups[k] || []).push(o); });
   document.getElementById('ord-toprint').innerHTML = !tp.length ? `<div class="empty-board">${q ? 'No order matches.' : 'All orders completed 🎉'}</div>` :
+    (loads.length ? `<div class="prep-meta" style="font-weight:800;margin:10px 0 4px;">🚚 Loads to Cape Town to pack · ${loads.length}</div><div class="order-grid">${loads.map(o => ordCardHtml_(o, true)).join('')}</div>` : '') +
     Object.keys(groups).sort().map(k => `<div class="prep-meta" style="font-weight:800;margin:10px 0 4px;">${k ? (k < ordData.today ? 'Overdue - ' : k === ordData.today ? 'Today - ' : '') + 'deliver ' + escapeHtml(fmtDateLong(k)) : 'No delivery date'} · ${groups[k].length}</div>
       <div class="order-grid">${groups[k].map(o => ordCardHtml_(o, true)).join('')}</div>`).join('');
   document.getElementById('ord-printed').innerHTML = !pr.length ? '<div class="empty-board">No orders completed on this day.</div>' : `<div class="order-grid">${pr.map(o => ordCardHtml_(o, true)).join('')}</div>`;
@@ -2467,6 +2486,14 @@ function ordFind_(id) { return ordData ? (ordData.open || []).concat(ordData.toP
 // 9 Dec 2026: mark an order complete (packed, ready to go); managers can undo
 function completeOrder_(id, undo) {
   const o = ordFind_(id);
+  if (o && o.transfer && !undo) { openCptPack_(o); return; }
+  if (o && o.transfer && undo) {
+    if (!confirm('Undo "complete" on load ' + o.sageRef + '? It goes back on the Jhb board to be packed, its stock goes back to Jhb and it is no longer on the way to Cape Town.')) return;
+    apiPost('blendidCompleteOrder', { orderId: id, undo: true }, { loadingLabel: 'Undoing…' })
+      .then(() => { mfgCloseModal_(); loadOrders_(true); mfgData = null; stkData = null; cptData = null; })
+      .catch(err => { alert(err.message); loadOrders_(true); });
+    return;
+  }
   if (undo && !confirm('Undo "complete" on ' + (o ? o.sageRef : id) + '? It goes back on the order list and its stock is put back.')) return;
   if (!undo && !confirm('Complete ' + (o ? o.sageRef + ' (' + o.customerName + ')' : id) + '? Done and with dispatch - it comes off stock now (once this branch has done its first stock-take).')) return;
   apiPost('blendidCompleteOrder', { orderId: id, undo: !!undo }, { loadingLabel: undo ? 'Undoing…' : 'Completing…' })
@@ -2476,10 +2503,44 @@ function completeOrder_(id, undo) {
     })
     .catch(err => { alert(err.message); loadOrders_(true); });
 }
+// Complete a load: type what really went in (pre-filled with what was ordered); it then leaves Jhb's stock and is on the way.
+function openCptPack_(o) {
+  const inp = 'width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;';
+  mfgModal_('Complete load ' + o.sageRef, 'Load to Cape Town, ordered ' + fmtTime(o.createdAt) + (o.orderedBy ? ' by ' + o.orderedBy : '') + '. Check what is really packed - change a number if less went in (0 = left out).',
+    `<table class="prep-table"><tr><th>Product</th><th class="num">Ordered</th><th class="num">Packed</th></tr>
+    ${o.items.map(it => `<tr><td>${escapeHtml(it.description)}</td><td class="num">${mfgQty_(it.qty)}</td><td class="num"><input type="number" min="0" step="any" inputmode="decimal" class="cpt-pack-qty" data-product="${escapeHtml(it.description)}" data-ordered="${it.qty}" value="${it.qty}" style="${inp}"></td></tr>`).join('')}</table>
+    <div id="cpt-pack-sum" class="prep-meta" style="font-weight:700;margin-top:6px;"></div>
+    <p class="prep-meta">On Complete the load leaves Jhb's stock (earliest best-before first) and is on the way to Cape Town; Cape Town counts it in when it arrives.</p>
+    <button class="btn-primary" id="cpt-pack-save" style="width:100%;margin-top:6px;">✓ Packed - on its way to Cape Town</button>`, true);
+  const sum = () => {
+    const q = [...document.querySelectorAll('.cpt-pack-qty')];
+    const units = q.reduce((a, x) => a + (Number(x.value) || 0), 0), less = q.filter(x => (Number(x.value) || 0) < Number(x.getAttribute('data-ordered')));
+    document.getElementById('cpt-pack-sum').innerHTML = mfgQty_(units) + ' of ' + mfgQty_(o.units) + ' units packed.' + (less.length ? ` <span style="color:var(--warn);">${less.length} product(s) less than ordered.</span>` : '');
+  };
+  document.querySelectorAll('.cpt-pack-qty').forEach(x => x.oninput = sum); sum();
+  document.getElementById('cpt-pack-save').onclick = () => {
+    const lines = [...document.querySelectorAll('.cpt-pack-qty')].map(x => ({ product: x.getAttribute('data-product'), qty: Math.max(0, Number(x.value) || 0) }));
+    const units = lines.reduce((a, l) => a + l.qty, 0);
+    if (!units) { alert('Nothing packed - type what went in, or ask a manager to cancel the load on the Cape Town tab.'); return; }
+    if (!confirm('Load ' + o.sageRef + ': ' + mfgQty_(units) + ' units packed? They leave Jhb\'s stock now and are on the way to Cape Town.')) return;
+    const btn = document.getElementById('cpt-pack-save'); btn.disabled = true;
+    apiPost('blendidCompleteOrder', { orderId: o.orderId, lines: lines }, { loadingLabel: 'Completing…' })
+      .then(r => {
+        mfgCloseModal_(); loadOrders_(true); mfgData = null; stkData = null; cptData = null;
+        if (r && r.stock && r.stock.noStock) alert('Load ' + r.sageRef + ' completed. ' + mfgQty_(r.stock.noStock) + ' unit(s) went with no stock on record in Jhb - count those at the next stock-take.');
+        if (r && confirm('Load ' + r.sageRef + ' is on the way to Cape Town. Print the delivery note (with batches) to go with it?')) {
+          apiGet('getBlendidCapeTown', {}, { loadingLabel: 'Getting the delivery note…', timeoutMs: 60000 })
+            .then(d => { cptData = d; const t = cptFind_(r.transferId); if (t) printCptTransfer_(t); else alert('Load not found - print it from the Cape Town tab.'); })
+            .catch(err => alert(err.message));
+        }
+      })
+      .catch(err => { alert(err.message); btn.disabled = false; loadOrders_(true); });
+  };
+}
 function openOrder_(id) {
   const o = ordFind_(id);
   if (!o) return;
-  mfgModal_(o.sageRef + ' · ' + (o.customerName || ''), (o.deliveryDate ? 'Deliver ' + fmtDateLong(o.deliveryDate) : '') + (o.createdAt ? ' · arrived ' + fmtTime(o.createdAt) : ''),
+  mfgModal_(o.sageRef + ' · ' + (o.customerName || ''), o.transfer ? 'Ordered ' + fmtTime(o.createdAt) + (o.orderedBy ? ' by ' + o.orderedBy : '') + ' · packed here, then on the way to Cape Town' : (o.deliveryDate ? 'Deliver ' + fmtDateLong(o.deliveryDate) : '') + (o.createdAt ? ' · arrived ' + fmtTime(o.createdAt) : ''),
     `${o.notes ? `<p><strong>Notes:</strong> ${escapeHtml(o.notes)}</p>` : ''}
     <table class="prep-table"><tr><th>Product</th><th class="num">Qty</th></tr>${o.items.map(it => `<tr><td>${escapeHtml(it.description)}</td><td class="num"><strong>${escapeHtml(String(it.qty))}</strong>${it.unit ? ' ' + escapeHtml(it.unit) : ''}</td></tr>`).join('')}</table>
     ${o.printedAt ? `<p class="prep-meta">Slip printed by ${escapeHtml(o.printedBy)}${o.printedShift ? ' (' + escapeHtml(o.printedShift) + ')' : ''} ${fmtTime(o.printedAt)}${o.printCount > 1 ? ', reprinted ' + (o.printCount - 1) + '×' : ''}.</p>` : ''}
@@ -2682,12 +2743,13 @@ function renderCpt_() {
   const d = cptData, mgr = d.canManage;
   const onHand = d.products.filter(p => p.onHand > 0), send = d.products.filter(p => p.suggest > 0), short = d.products.filter(p => p.short);
   const units = onHand.reduce((a, p) => a + p.onHand, 0), transitUnits = d.inTransit.reduce((a, t) => a + t.units, 0);
-  document.getElementById('cpt-tab-count').textContent = d.inTransit.length ? '🚚 ' + d.inTransit.length : '';
+  const toPack = d.toPack || [];
+  document.getElementById('cpt-tab-count').textContent = d.inTransit.length + toPack.length ? '🚚 ' + (d.inTransit.length + toPack.length) : '';
   document.getElementById('cpt-send-btn').classList.toggle('hidden', !mgr);
   const tile = (key, value, label, sub, cls) => `<div class="stat-card ${cls || ''} ${cptFilter === key ? 'selected' : ''}" data-cpt-filter="${key}"><div class="stat-value">${value}</div><div class="stat-label">${label}</div><div class="stat-sub">${sub}</div></div>`;
   document.getElementById('cpt-stats').innerHTML =
     tile('onhand', onHand.length, 'Products in Cape Town', mfgQty_(units) + ' units on hand. Tap to list them.', '') +
-    tile('transit', d.inTransit.length, 'On the way', mfgQty_(transitUnits) + ' units sent from Jhb, not counted in yet. Tap to see them.', d.inTransit.length ? 'warn' : '') +
+    tile('transit', d.inTransit.length, 'On the way', mfgQty_(transitUnits) + ' units sent from Jhb, not counted in yet' + (toPack.length ? `; ${toPack.length} more load${toPack.length === 1 ? '' : 's'} (${mfgQty_(toPack.reduce((a, t) => a + t.units, 0))} units) being packed in Jhb` : '') + '. Tap to see them.', d.inTransit.length || toPack.length ? 'warn' : '') +
     (d.load ? tile('load', mfgQty_(d.load.under), 'Smoothies under holding', d.load.due ? `A load is due: ${mfgQty_(d.load.units)} smoothies (${mfgQty_(d.load.boxes)} boxes). Tap to see it.` : `A load of ${mfgQty_(d.load.loadUnits)} is due at ${mfgQty_(d.load.loadUnits)} under. Tap to see the plan.`, d.load.due ? 'crit' : '') : '') +
     tile('send', send.length, 'To send down', `Below ${d.coverDays} days of Cape Town's sales after its orders. Tap to list them.`, send.length ? 'warn' : '') +
     tile('short', short.length, 'Short for orders', 'Cape Town orders waiting with not enough there or on the way. Tap to list them.', short.length ? 'crit' : '') +
@@ -2708,7 +2770,12 @@ function renderCpt_() {
     `<p class="prep-meta" style="margin:4px 0 0;">Keep = ${d.coverDays} days of Cape Town sales${mgr ? ' (set in ⚙ Settings)' : ''}. ${salesTxt} ${mgr ? d.cptCustomers + ' customer' + (d.cptCustomers === 1 ? '' : 's') + ' marked Cape Town.' : ''}</p>`;
   document.getElementById('cpt-warn').innerHTML = d.startDay ? '' : `<p class="callout crit">No Cape Town stock-take yet. Orders marked ✓ Complete take nothing off Cape Town's stock until Cape Town counts its freezer (📋 Stock-take): that count is the starting stock, and from then on each completed order comes off it.</p>`;
   // on the way
-  document.getElementById('cpt-transit-count').textContent = d.inTransit.length;
+  document.getElementById('cpt-transit-count').textContent = d.inTransit.length + toPack.length;
+  document.getElementById('cpt-topack').innerHTML = !toPack.length ? '' :
+    `<p class="prep-meta" style="font-weight:800;margin:0 0 4px;">Being packed in Jhb · ${toPack.length}</p><div class="order-grid" style="margin-bottom:12px;">${toPack.map(t => `<div class="order-card flag-ok" data-cpt-transfer="${escapeHtml(t.id)}">
+      <div class="order-card-head"><div><div class="order-ref">${escapeHtml(t.id)}</div><div class="order-customer">${mfgQty_(t.units)} units · ${t.lines.length} product${t.lines.length === 1 ? '' : 's'}</div>
+      <div class="order-arrived">Ordered ${fmtTime(t.orderedAt)} by ${escapeHtml(t.orderedBy || '')}</div>${t.printedAt ? `<div class="order-arrived">🖨 slip printed ${fmtTime(t.printedAt)}</div>` : ''}${t.ref ? `<div class="order-notes">${escapeHtml(t.ref)}</div>` : ''}${t.notes ? `<div class="order-notes">${escapeHtml(t.notes)}</div>` : ''}
+      <div class="prep-meta">On the Jhb order board - leaves Jhb when it is marked ✓ Complete there.</div></div></div></div>`).join('')}</div>`;
   document.getElementById('cpt-transit').innerHTML = !d.inTransit.length ? '<p class="empty-state">Nothing on the way.</p>' :
     `<div class="order-grid">${d.inTransit.map(t => `<div class="order-card flag-warn" data-cpt-transfer="${escapeHtml(t.id)}">
       <div class="order-card-head"><div><div class="order-ref">${escapeHtml(t.id)}</div><div class="order-customer">${mfgQty_(t.units)} units · ${t.lines.length} line${t.lines.length === 1 ? '' : 's'}</div>
@@ -2734,7 +2801,7 @@ function renderCpt_() {
         ${p.waiting ? `<br><span class="prep-meta" style="${p.short ? 'color:var(--crit);font-weight:700;' : ''}">${mfgQty_(p.waiting)} on orders waiting${p.short ? ' - not enough' : ''}</span>` : ''}
         ${p.loose < 0 ? `<br><span class="prep-meta" style="color:var(--crit);">${mfgQty_(-p.loose)} sent to customers with no stock on record</span>` : ''}
         ${p.lastCount && lastAt && p.lastCount.at !== lastAt.at ? `<br><span class="prep-meta">counted ${escapeHtml(fmtTime(p.lastCount.at))}</span>` : ''}</td>
-      <td style="${num}padding:8px 10px;"><span style="font-size:17px;font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</span>${p.inTransit ? `<br><span class="prep-meta">+${mfgQty_(p.inTransit)} on the way</span>` : ''}</td>
+      <td style="${num}padding:8px 10px;"><span style="font-size:17px;font-weight:800;${p.onHand < 0 ? 'color:var(--crit);' : ''}">${mfgQty_(p.onHand)}</span>${p.inTransit ? `<br><span class="prep-meta">+${mfgQty_(p.inTransit)} on the way${p.toPack ? ' (' + mfgQty_(p.toPack) + ' being packed)' : ''}</span>` : ''}</td>
       <td style="${num}padding:8px 10px;">${p.dailyRate ? q1(p.dailyRate) : '<span class="prep-meta">-</span>'}</td>
       <td style="${num}padding:8px 10px;">${lasts(p)}</td>
       <td style="${num}padding:8px 10px;">${p.minStock || '<span class="prep-meta">-</span>'}</td>
@@ -2788,7 +2855,7 @@ function renderCpt_() {
   const hb = document.getElementById('cpt-hist-btn'); if (hb) hb.onclick = openCptHistory_;
   document.querySelectorAll('[data-cpt-product]').forEach(el => el.onclick = () => openCptProduct_(el.getAttribute('data-cpt-product')));
 }
-function cptFind_(id) { return cptData.inTransit.concat(cptData.recent, (cptHist && cptHist.transfers) || []).find(t => t.id === id); }
+function cptFind_(id) { return cptData.inTransit.concat(cptData.toPack || [], cptData.recent, (cptHist && cptHist.transfers) || []).find(t => t.id === id); }
 // Full history of loads sent to Cape Town (10 Dec 2026, Shane): a date range (sent on), every load with its lines, totals, CSV.
 let cptHist = null;
 function openCptHistory_() {
@@ -2987,6 +3054,19 @@ function openCptTransfer_(id) {
   const t = cptFind_(id);
   if (!t) return;
   const mgr = cptData.canManage, rec = t.status === 'Received';
+  if (t.status === 'To pack') {
+    mfgModal_('Load ' + t.id + ' · being packed in Jhb', 'Ordered ' + fmtTime(t.orderedAt) + (t.orderedBy ? ' by ' + t.orderedBy : '') + '. It is on the Jhb order board; it leaves Jhb\'s stock and is on the way once it is marked ✓ Complete there.',
+      `<table class="prep-table"><tr><th>Product</th><th class="num">Ordered</th></tr>${t.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td class="num">${mfgQty_(l.qtySent)}</td></tr>`).join('')}
+      <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(t.units)}</strong></td></tr></table>
+      ${t.notes ? `<p class="prep-meta">Notes: ${escapeHtml(t.notes)}</p>` : ''}
+      ${mgr ? '<button class="btn-secondary" id="cpt-t-cancel" style="width:100%;margin-top:12px;color:var(--crit);">Cancel this load</button>' : ''}`, true);
+    const cn = document.getElementById('cpt-t-cancel');
+    if (cn) cn.onclick = () => {
+      if (!confirm('Cancel load ' + t.id + '? It comes off the Jhb order board. Nothing has left Jhb\'s stock yet.')) return;
+      apiPost('blendidCancelTransfer', { id: t.id }, { loadingLabel: 'Cancelling…' }).then(() => { mfgCloseModal_(); ordData = null; loadCpt_(true); }).catch(err => alert(err.message));
+    };
+    return;
+  }
   mfgModal_('Transfer ' + t.id + ' · ' + t.status, `Sent ${fmtTime(t.sentAt)} by ${t.sentBy}${t.ref ? ' · ' + t.ref : ''}${rec ? ' · counted in ' + fmtTime(t.receivedAt) + ' by ' + t.receivedBy : ''}`,
     `<table class="prep-table"><tr><th>Product</th><th>Batch</th><th>Best before</th><th class="num">Sent</th><th class="num">Arrived</th></tr>
     ${t.lines.map(l => `<tr><td>${escapeHtml(l.product)}</td><td>${l.batchNo ? escapeHtml(l.batchNo) : '<span class="prep-meta">none on record</span>'}</td><td>${escapeHtml(mfgDate_(l.bestBefore))}</td><td class="num">${mfgQty_(l.qtySent)}</td>
@@ -3050,7 +3130,7 @@ function openCptLoad_() {
     <tr><td><strong>Total</strong></td><td class="num"><strong>${mfgQty_(L.units)}</strong><br><span class="prep-meta">smoothies</span></td><td class="num"><strong>${mfgQty_(L.boxes)}</strong></td><td colspan="${cptData.canManage ? 5 : 4}"></td></tr></table>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
       <button class="btn-secondary" id="cpt-load-print" style="flex:1;min-width:160px;">🖨 Print this load</button>
-      ${cptData.canManage ? '<button class="btn-primary" id="cpt-load-send" style="flex:1;min-width:160px;">🚚 Send this load</button>' : ''}
+      ${cptData.canManage ? '<button class="btn-primary" id="cpt-load-send" style="flex:1;min-width:160px;">🚚 Order this load</button>' : ''}
     </div>`, true);
   const b = document.getElementById('cpt-load-send'); if (b) b.onclick = () => openCptSend_(true);
   const pb = document.getElementById('cpt-load-print');
@@ -3060,7 +3140,7 @@ function openCptLoad_() {
 function openCptSend_(fillLoad) {
   const list = cptData.products.slice().sort((a, b) => (b.suggest > 0) - (a.suggest > 0) || a.product.localeCompare(b.product));
   const inp = 'width:90px;padding:6px;border:2px solid var(--line);border-radius:8px;';
-  mfgModal_('Send stock to Cape Town', 'Type what is going on this load; empty = not sent. Suggested = what Cape Town needs (orders waiting + ' + cptData.coverDays + ' days of its sales − what it has and what is on the way). Batches are taken from Jhb earliest best-before first.',
+  mfgModal_('Order a load for Cape Town', 'Type what should go on this load, or tap Suggested load; empty = not on it. Suggested = what Cape Town needs (orders waiting + ' + cptData.coverDays + ' days of its sales − what it has and what is on the way). The load goes on the Jhb order board to be packed; it leaves Jhb\'s stock (earliest best-before first) when Jhb marks it ✓ Complete.',
     `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;"><input type="text" id="cpt-send-find" placeholder="Find a product…" style="flex:1;padding:8px;border:2px solid var(--line);border-radius:8px;">
       ${cptData.load && cptData.load.lines.length ? `<button class="btn-secondary" id="cpt-send-load" style="padding:6px 12px;white-space:nowrap;" title="${cptData.load.fillUnits ? escapeHtml(mfgQty_(cptData.load.needUnits) + ' needed + ' + mfgQty_(cptData.load.fillUnits) + ' extra to fill the load (to the smoothies with the fewest days of stock)') : ''}">Suggested load (${mfgQty_(cptData.load.units)})</button>` : ''}
       <label class="prep-meta" style="white-space:nowrap;"><input type="checkbox" id="cpt-send-all"> Show all products</label></div>
@@ -3074,7 +3154,7 @@ function openCptSend_(fillLoad) {
     <div id="cpt-send-sum" class="prep-meta" style="font-weight:700;"></div>
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
       <button class="btn-secondary" id="cpt-send-print" style="flex:1;min-width:140px;">🖨 Print</button>
-      <button class="btn-primary" id="cpt-send-save" style="flex:2;min-width:180px;">Send</button>
+      <button class="btn-primary" id="cpt-send-save" style="flex:2;min-width:180px;">Send to the Jhb board</button>
     </div>`, true);
   // 14 Dec 2026 (Shane): print what is typed (the suggested load, changed or not) as a list to pick from
   document.getElementById('cpt-send-print').onclick = () => {
@@ -3115,11 +3195,11 @@ function openCptSend_(fillLoad) {
   if (fillLoad === true && cptData.load && cptData.load.lines.length) fill();
   document.getElementById('cpt-send-save').onclick = () => {
     const lines = [...document.querySelectorAll('.cpt-send-qty')].filter(x => Number(x.value) > 0).map(x => ({ product: x.getAttribute('data-product'), qty: Number(x.value) }));
-    if (!lines.length) { alert('Nothing to send - type a quantity.'); return; }
-    if (!confirm('Send ' + lines.length + ' product(s), ' + mfgQty_(lines.reduce((a, l) => a + l.qty, 0)) + ' units to Cape Town? They leave Jhb\'s stock now and reach Cape Town\'s when Cape Town counts them in.')) return;
+    if (!lines.length) { alert('Nothing on the load - type a quantity.'); return; }
+    if (!confirm('Put a load of ' + lines.length + ' product(s), ' + mfgQty_(lines.reduce((a, l) => a + l.qty, 0)) + ' units on the Jhb order board? Jhb packs it; it leaves Jhb\'s stock when it is marked ✓ Complete, and Cape Town counts it in when it arrives.')) return;
     const btn = document.getElementById('cpt-send-save'); btn.disabled = true;
-    apiPost('blendidSendToCpt', { lines: lines, ref: document.getElementById('cpt-send-ref').value.trim(), notes: document.getElementById('cpt-send-notes').value.trim() }, { loadingLabel: 'Sending…' })
-      .then(t => { mfgCloseModal_(); if (confirm('Transfer ' + t.id + ' recorded. Print the delivery note to go with the stock?')) printCptTransfer_(t); loadCpt_(true); })
+    apiPost('blendidSendToCpt', { lines: lines, ref: document.getElementById('cpt-send-ref').value.trim(), notes: document.getElementById('cpt-send-notes').value.trim() }, { loadingLabel: 'Sending to the Jhb board…' })
+      .then(t => { mfgCloseModal_(); ordData = null; alert('Load ' + t.id + ' is on the Jhb order board to be packed.'); loadCpt_(true); })
       .catch(err => { alert(err.message); btn.disabled = false; });
   };
 }
