@@ -1096,7 +1096,7 @@
 const APP_CONFIG = { API_URL: 'https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid' };
 // SITE_VERSION (1 Dec 2026): bump it AND site/version.json together on every release. Open devices compare it with
 // version.json every 5 minutes and reload themselves at a quiet moment (the sign-in is kept: sessionStorage).
-const SITE_VERSION = '2026-12-15.1';
+const SITE_VERSION = '2026-12-16.1';
 const SIGNED_OUT_ERRORS = ['Signed out - please sign in again.', 'Choose your own password first.'];
 let userName = sessionStorage.getItem('bl_user_name') || '';
 let userToken = sessionStorage.getItem('bl_user_token') || '';
@@ -2314,7 +2314,25 @@ function loadOrdHistory_(manual) {
 function ohShown_() {
   const q = document.getElementById('oh-search').value.trim().toLowerCase();
   return ohData.orders.filter(o => (!q || (o.sageRef + ' ' + o.customerName).toLowerCase().includes(q))
-    && (!ohFilter || (ohFilter === 'notdone' ? o.status !== 'completed' : o.status === ohFilter)));
+    && (!ohFilter || (ohFilter === 'dispatched' ? !!(o.dispatch && (o.dispatch.dispatchedAt || o.dispatch.collectedAt)) : ohFilter === 'notdone' ? o.status !== 'completed' : o.status === ohFilter)));
+}
+// 16 Dec 2026 (Shane): Dispatch's side - truck + when it left, delivered (driver's log), collected, not dispatched
+function ohDispCell_(o) {
+  const d = o.dispatch;
+  if (!d) return '<span class="prep-meta">-</span>';
+  if (d.collectedAt) return `Collected ${fmtTime(d.collectedAt)}<br><span class="prep-meta">${escapeHtml(d.collectedBy || '')}</span>`;
+  if (d.dispatchedAt) return `${fmtTime(d.dispatchedAt)}<br><span class="prep-meta">${escapeHtml(d.truck || '')}${d.driver ? ' · ' + escapeHtml(d.driver) : ''}</span>`;
+  if (d.notDispatched) return `<span style="color:var(--crit);font-weight:700;">Not dispatched</span><br><span class="prep-meta">${escapeHtml(d.notDispatched)}</span>`;
+  if (d.checkedAt) return `<span class="prep-meta">on ${escapeHtml(d.truck || 'a truck')}, not left yet</span>`;
+  return '<span class="prep-meta">-</span>';
+}
+function ohDelCell_(o) {
+  const d = o.dispatch;
+  if (!d) return '<span class="prep-meta">-</span>';
+  if (d.collectedAt) return '<span class="prep-meta">collected</span>';
+  const prob = d.problem ? `<br><span class="prep-meta" style="color:var(--crit);" title="${escapeHtml(d.problem)}">⚠ ${escapeHtml(d.problem.length > 40 ? d.problem.slice(0, 40) + '…' : d.problem)}</span>` : '';
+  if (d.deliveredAt) return `${fmtTime(d.deliveredAt)}<br><span class="prep-meta">${escapeHtml(d.deliveredBy || '')}</span>` + prob;
+  return (d.dispatchedAt ? '<span class="prep-meta">not logged</span>' : '<span class="prep-meta">-</span>') + prob;
 }
 function renderOrdHistory_() {
   if (!ohData) return;
@@ -2327,18 +2345,20 @@ function renderOrdHistory_() {
   document.getElementById('oh-stats').innerHTML =
     tile('', C.orders, d.mode === 'completed' ? 'Completed that day' : 'Orders for that day', mfgQty_(C.units) + ' units. Tap to list all.', '') +
     (d.mode === 'delivery' ? tile('completed', C.completed, 'Completed', 'Done and with dispatch. Tap to list them.', '') +
-      tile('notdone', notDone, 'Not completed', C.printed + ' slip printed, ' + C.open + ' not printed. Tap to list them.', notDone ? 'warn' : '') : '');
+      tile('notdone', notDone, 'Not completed', C.printed + ' slip printed, ' + C.open + ' not printed. Tap to list them.', notDone ? 'warn' : '') : '') +
+    (C.dispatched !== undefined ? tile('dispatched', C.dispatched, 'Dispatched', (C.delivered || 0) + ' logged delivered or collected (Dispatch app). Tap to list them.', '') : '');
   document.querySelectorAll('[data-oh-filter]').forEach(el => el.onclick = () => { const k = el.getAttribute('data-oh-filter'); ohFilter = ohFilter === k ? '' : k; renderOrdHistory_(); });
   const rows = ohShown_();
   const stamp = (who, shift, at) => at ? `${fmtTime(at)}<br><span class="prep-meta">${escapeHtml(who || '')}${shift ? ' · ' + escapeHtml(shift) : ''}</span>` : '<span class="prep-meta">-</span>';
   document.getElementById('oh-list').innerHTML = !rows.length ? `<div class="empty-board">${d.orders.length ? 'No order matches.' : (d.mode === 'completed' ? 'No orders completed on ' : 'No orders for delivery on ') + escapeHtml(fmtDateLong(d.day)) + '.'}</div>` :
-    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Invoice</th><th>Customer</th><th>Deliver</th><th class="num">Items</th><th>Slip printed</th><th>Completed</th><th>Off stock</th></tr>
+    `<div style="overflow-x:auto;"><table class="prep-table"><tr><th>Invoice</th><th>Customer</th><th>Deliver</th><th class="num">Items</th><th>Slip printed</th><th>Completed</th><th>Off stock</th><th>Dispatched</th><th>Delivered</th></tr>
     ${rows.map(o => { const units = o.items.reduce((a, it) => a + (Number(it.qty) || 0), 0); return `<tr data-oh-ord="${escapeHtml(o.orderId)}" style="cursor:pointer;${o.status === 'completed' ? '' : 'background:#fff4d6;'}">
       <td><strong>${escapeHtml(o.sageRef)}</strong>${o.amendedNote ? '<br><span class="prep-meta" style="color:var(--crit);">amended in Sage</span>' : ''}</td><td>${escapeHtml(o.customerName || '')}</td>
       <td>${escapeHtml(mfgDate_(o.deliveryDate))}</td><td class="num">${o.items.length} <span class="prep-meta">(${mfgQty_(units)})</span></td>
       <td>${stamp(o.printedBy, o.printedShift, o.printedAt)}</td>
       <td>${o.completedAt ? stamp(o.completedBy, o.completedShift, o.completedAt) : '<span style="color:var(--crit);font-weight:700;">not completed</span>'}</td>
-      <td>${o.stock ? mfgQty_(o.stock.units) + (o.stock.noStock ? ` <span class="prep-meta" style="color:var(--crit);">(${mfgQty_(o.stock.noStock)} none on record)</span>` : '') : '<span class="prep-meta">-</span>'}</td></tr>`; }).join('')}</table></div>`;
+      <td>${o.stock ? mfgQty_(o.stock.units) + (o.stock.noStock ? ` <span class="prep-meta" style="color:var(--crit);">(${mfgQty_(o.stock.noStock)} none on record)</span>` : '') : '<span class="prep-meta">-</span>'}</td>
+      <td>${ohDispCell_(o)}</td><td>${ohDelCell_(o)}</td></tr>`; }).join('')}</table></div>`;
   document.querySelectorAll('[data-oh-ord]').forEach(el => el.onclick = () => openOrdHistory_(el.getAttribute('data-oh-ord')));
 }
 function openOrdHistory_(id) {
@@ -2350,14 +2370,30 @@ function openOrdHistory_(id) {
     <p class="prep-meta">${o.printedAt ? `🖨 Slip printed by ${escapeHtml(o.printedBy)}${o.printedShift ? ' (' + escapeHtml(o.printedShift) + ')' : ''} ${fmtTime(o.printedAt)}${o.printCount > 1 ? ', printed ' + o.printCount + '×' : ''}.` : 'No slip printed.'}</p>
     <p class="prep-meta" style="${o.completedAt ? 'color:var(--green);font-weight:700;' : 'color:var(--crit);font-weight:700;'}">${o.completedAt ? `✓ Completed by ${escapeHtml(o.completedBy)}${o.completedShift ? ' (' + escapeHtml(o.completedShift) + ')' : ''} ${fmtTime(o.completedAt)}.` : 'Not completed - it never came off stock.'}</p>
     ${o.stock ? `<p class="prep-meta">Off stock: ${mfgQty_(o.stock.units)} unit(s)${o.stock.batches.length ? ' from batch ' + o.stock.batches.map(escapeHtml).join(', ') : ''}${o.stock.noStock ? ` - ${mfgQty_(o.stock.noStock)} with no stock on record` : ''}.</p>` : ''}
+    ${ohDispHtml_(o)}
     ${o.live ? '<button class="btn-secondary" id="oh-print" style="width:100%;margin-top:8px;">🖨 Print slip</button>' : '<p class="prep-meta">Archived by the order import - it can no longer be printed or changed here.</p>'}`);
   const pb = document.getElementById('oh-print'); if (pb) pb.onclick = () => { mfgCloseModal_(); printOrderSlip_(id); };
 }
+function ohDispHtml_(o) {
+  const d = o.dispatch;
+  if (!d) return '<p class="prep-meta">🚚 Not in the Dispatch app.</p>';
+  const l = [];
+  if (d.checkedAt) l.push(`Checked onto ${escapeHtml(d.truck || 'a truck')} ${fmtTime(d.checkedAt)}${d.checkedBy ? ' by ' + escapeHtml(d.checkedBy) : ''}`);
+  if (d.dispatchedAt) l.push(`Left ${fmtTime(d.dispatchedAt)}${d.driver ? ', driver ' + escapeHtml(d.driver) : ''}`);
+  if (d.deliveredAt) l.push(`<strong>Delivered ${fmtTime(d.deliveredAt)}</strong>${d.deliveredBy ? ' (' + escapeHtml(d.deliveredBy) + ')' : ''}`);
+  else if (d.dispatchedAt) l.push('Delivery not logged by the driver');
+  if (d.problem) l.push(`<span style="color:var(--crit);">⚠ ${escapeHtml(d.problem)} ${fmtTime(d.problemAt)}</span>`);
+  if (d.collectedAt) l.push(`Collected ${fmtTime(d.collectedAt)}${d.collectedBy ? ' (' + escapeHtml(d.collectedBy) + ')' : ''}`);
+  if (d.notDispatched) l.push(`<span style="color:var(--crit);">Marked not dispatched ${fmtTime(d.notDispatchedAt)}: ${escapeHtml(d.notDispatched)}</span>`);
+  return `<p class="prep-meta">🚚 ${l.join('<br>')}</p>`;
+}
 function ohCsv_() {
   if (!ohData) return;
-  const head = ['Invoice', 'Customer', 'Branch', 'Delivery date', 'Product', 'Qty', 'Slip printed', 'Printed by', 'Completed', 'Completed by', 'Shift'];
+  const head = ['Invoice', 'Customer', 'Branch', 'Delivery date', 'Product', 'Qty', 'Slip printed', 'Printed by', 'Completed', 'Completed by', 'Shift', 'Truck', 'Driver', 'Left', 'Delivered', 'Collected', 'Not dispatched'];
   const rows = [];
-  ohShown_().forEach(o => o.items.forEach(it => rows.push([o.sageRef, o.customerName, o.branch, o.deliveryDate, it.description, it.qty, o.printedAt ? fmtTime(o.printedAt) : '', o.printedBy, o.completedAt ? fmtTime(o.completedAt) : '', o.completedBy, o.completedShift])));
+  ohShown_().forEach(o => o.items.forEach(it => rows.push([o.sageRef, o.customerName, o.branch, o.deliveryDate, it.description, it.qty, o.printedAt ? fmtTime(o.printedAt) : '', o.printedBy, o.completedAt ? fmtTime(o.completedAt) : '', o.completedBy, o.completedShift,
+    o.dispatch ? o.dispatch.truck : '', o.dispatch ? o.dispatch.driver : '', o.dispatch && o.dispatch.dispatchedAt ? fmtTime(o.dispatch.dispatchedAt) : '',
+    o.dispatch && o.dispatch.deliveredAt ? fmtTime(o.dispatch.deliveredAt) : '', o.dispatch && o.dispatch.collectedAt ? fmtTime(o.dispatch.collectedAt) : '', o.dispatch ? o.dispatch.notDispatched : ''])));
   const esc = v => { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['sep=,\n' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\n')], { type: 'text/csv' }));
